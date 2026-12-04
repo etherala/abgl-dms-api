@@ -1,5 +1,7 @@
 package com.abgl.dms.metadata;
 
+import com.abgl.dms.audit.AppAuditItem;
+import com.abgl.dms.audit.AppAuditService;
 import com.abgl.dms.cache.AppCacheInitializer;
 import com.abgl.dms.repository.MetadataMaintenanceRepository;
 import org.springframework.stereotype.Service;
@@ -16,12 +18,15 @@ public class MetadataMaintenanceService {
 
     private final MetadataMaintenanceRepository repository;
     private final AppCacheInitializer appCacheInitializer;
+    private final AppAuditService appAuditService;
 
     public MetadataMaintenanceService(
             MetadataMaintenanceRepository repository,
-            AppCacheInitializer appCacheInitializer) {
+            AppCacheInitializer appCacheInitializer,
+            AppAuditService appAuditService) {
         this.repository = repository;
         this.appCacheInitializer = appCacheInitializer;
+        this.appAuditService = appAuditService;
     }
 
     public List<String> getMetadataTypes() {
@@ -110,12 +115,14 @@ public class MetadataMaintenanceService {
         return repository.deleteDraft(wbId, username, ipAddress);
     }
 
-    public List<MetadataMaintenanceAuditItem> getAudit(long id) {
-        return repository.findAudit(id);
+    public List<AppAuditItem> getAudit(long id) {
+        repository.findRecord(id);
+        return appAuditService.getAudit("METADATA_DROPLIST", Long.toString(id));
     }
 
-    public List<MetadataMaintenanceAuditItem> getWorkbenchAudit(UUID wbId) {
-        return repository.findWorkbenchAudit(wbId);
+    public List<AppAuditItem> getWorkbenchAudit(UUID wbId) {
+        repository.findWorkbench(wbId);
+        return appAuditService.getAudit("METADATA_DROPLIST", "WB:" + wbId);
     }
 
     private void refreshDropList() {

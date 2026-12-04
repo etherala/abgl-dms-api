@@ -1,5 +1,7 @@
 package com.abgl.dms.vaultmaintenance;
 
+import com.abgl.dms.audit.AppAuditItem;
+import com.abgl.dms.audit.AppAuditService;
 import com.abgl.dms.repository.VaultMaintenanceRepository;
 import org.springframework.stereotype.Service;
 
@@ -11,12 +13,16 @@ import java.util.UUID;
 @Service
 public class VaultMaintenanceService {
 
+    private static final String WORKFLOW_TYPE = "VAULT_STORAGE";
     private static final Set<String> STATUSES = Set.of("I", "P", "A", "R", "D");
 
     private final VaultMaintenanceRepository repository;
+    private final AppAuditService appAuditService;
 
-    public VaultMaintenanceService(VaultMaintenanceRepository repository) {
+    public VaultMaintenanceService(
+            VaultMaintenanceRepository repository, AppAuditService appAuditService) {
         this.repository = repository;
+        this.appAuditService = appAuditService;
     }
 
     public VaultMaintenancePage search(VaultMaintenanceSearch search) {
@@ -129,12 +135,18 @@ public class VaultMaintenanceService {
         return repository.deleteDraft(wbId, username, ipAddress);
     }
 
-    public List<VaultMaintenanceAuditItem> getAudit(long vaultId) {
-        return repository.findAudit(vaultId);
+    public List<AppAuditItem> getAudit(long vaultId) {
+        repository.validateAuditRecord(vaultId);
+        return appAuditService.getVaultRecordAudit(WORKFLOW_TYPE, Long.toString(vaultId));
     }
 
-    public List<VaultMaintenanceAuditItem> getWorkbenchAudit(UUID wbId) {
-        return repository.findWorkbenchAudit(wbId);
+    public List<AppAuditItem> getWorkbenchAudit(UUID wbId) {
+        String workflowCode = "WB:" + wbId;
+        List<AppAuditItem> items = appAuditService.getVaultWorkbenchAudit(WORKFLOW_TYPE, workflowCode);
+        if (items.isEmpty() && !repository.workbenchRequestExists(wbId)) {
+            throw new java.util.NoSuchElementException("Vault workbench request not found");
+        }
+        return items;
     }
 
     private static VaultMaintenanceInput normalize(VaultMaintenanceInput input) {

@@ -15,6 +15,7 @@ Before deployment, run `src/main/resources/db/manual/vault_storage_maintenance.s
 - Workbench action types: `I` create and `U` edit. There is no approved delete action. Deactivate an approved tray by editing it with `isActive: false` and obtaining approval.
 - Search results include main and workbench rows. Both can appear for the same tray while a change is pending. `vaultId` identifies the logical tray; `wbId` identifies a workbench request. Use `vaultId` for approved-record endpoints and `wbId` for workbench actions.
 - Approval removes the pending workbench row but preserves its audit events under the original `WB:<wbId>` workflow code. The approval audit event links that code to the main `vaultId`, so either audit endpoint can return the complete workflow history after approval.
+- Both vault audit endpoints return the shared bare-array camelCase `app_audit` response; see [the shared audit response contract](app-audit-api.md).
 - Saving or submitting a workbench row with status `R` or `D` reopens it as a draft or pending request. A pending row (`P`) cannot be edited or submitted again.
 
 ## Dropdowns

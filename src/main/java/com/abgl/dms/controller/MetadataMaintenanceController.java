@@ -1,6 +1,6 @@
 package com.abgl.dms.controller;
 
-import com.abgl.dms.metadata.MetadataMaintenanceAuditItem;
+import com.abgl.dms.audit.AppAuditItem;
 import com.abgl.dms.metadata.MetadataMaintenanceInput;
 import com.abgl.dms.metadata.MetadataMaintenancePage;
 import com.abgl.dms.metadata.MetadataMaintenanceRecord;
@@ -149,12 +149,12 @@ public class MetadataMaintenanceController {
     }
 
     @GetMapping("/records/{id}/audit")
-    public List<MetadataMaintenanceAuditItem> getAudit(@PathVariable long id) {
+    public List<AppAuditItem> getAudit(@PathVariable long id) {
         return service.getAudit(id);
     }
 
     @GetMapping("/workbench/{wbId}/audit")
-    public List<MetadataMaintenanceAuditItem> getWorkbenchAudit(@PathVariable UUID wbId) {
+    public List<AppAuditItem> getWorkbenchAudit(@PathVariable UUID wbId) {
         return service.getWorkbenchAudit(wbId);
     }
 
