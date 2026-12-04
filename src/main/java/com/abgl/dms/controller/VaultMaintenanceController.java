@@ -1,6 +1,6 @@
 package com.abgl.dms.controller;
 
-import com.abgl.dms.vaultmaintenance.VaultMaintenanceAuditItem;
+import com.abgl.dms.audit.AppAuditItem;
 import com.abgl.dms.vaultmaintenance.VaultMaintenanceInput;
 import com.abgl.dms.vaultmaintenance.VaultMaintenancePage;
 import com.abgl.dms.vaultmaintenance.VaultMaintenanceRecord;
@@ -158,12 +158,12 @@ public class VaultMaintenanceController {
     }
 
     @GetMapping("/records/{vaultId}/audit")
-    public List<VaultMaintenanceAuditItem> getAudit(@PathVariable long vaultId) {
+    public List<AppAuditItem> getAudit(@PathVariable long vaultId) {
         return service.getAudit(vaultId);
     }
 
     @GetMapping("/workbench/{wbId}/audit")
-    public List<VaultMaintenanceAuditItem> getWorkbenchAudit(@PathVariable UUID wbId) {
+    public List<AppAuditItem> getWorkbenchAudit(@PathVariable UUID wbId) {
         return service.getWorkbenchAudit(wbId);
     }
 

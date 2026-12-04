@@ -1,6 +1,5 @@
 package com.abgl.dms.repository;
 
-import com.abgl.dms.vaultmaintenance.VaultMaintenanceAuditItem;
 import com.abgl.dms.vaultmaintenance.VaultMaintenanceInput;
 import com.abgl.dms.vaultmaintenance.VaultMaintenancePage;
 import com.abgl.dms.vaultmaintenance.VaultMaintenanceRecord;
@@ -292,57 +291,17 @@ public class VaultMaintenanceRepository {
         return findWorkbench(wbId);
     }
 
-    public List<VaultMaintenanceAuditItem> findAudit(long vaultId) {
+    public void validateAuditRecord(long vaultId) {
         findMain(vaultId);
-        String workflowCode = Long.toString(vaultId);
-        return jdbcTemplate.query("""
-                SELECT audit_id, action_type, wflow_type, wflow_code, action_by,
-                       action_at, action_description, remarks
-                FROM dms.app_audit
-                WHERE wflow_type = ?
-                  AND (
-                      wflow_code = ?
-                      OR wflow_code IN (
-                          SELECT substring(remarks FROM '(WB:[[:alnum:]-]+)')
-                          FROM dms.app_audit
-                          WHERE wflow_type = ? AND wflow_code = ?
-                            AND action_type = 'A'
-                            AND action_description = 'Approved vault record'
-                      )
-                  )
-                ORDER BY action_at DESC, audit_id DESC
-                """, this::mapAuditItem, WORKFLOW_TYPE, workflowCode, WORKFLOW_TYPE, workflowCode);
     }
 
-    public List<VaultMaintenanceAuditItem> findWorkbenchAudit(UUID wbId) {
-        String workflowCode = workbenchAuditCode(wbId);
-        List<VaultMaintenanceAuditItem> items = jdbcTemplate.query("""
-                SELECT audit_id, action_type, wflow_type, wflow_code, action_by,
-                       action_at, action_description, remarks
-                FROM dms.app_audit
-                WHERE wflow_type = ?
-                  AND (
-                      wflow_code = ?
-                      OR (
-                          action_type = 'A'
-                          AND action_description = 'Approved vault record'
-                          AND remarks = ?
-                      )
-                  )
-                ORDER BY action_at DESC, audit_id DESC
-                """, this::mapAuditItem, WORKFLOW_TYPE, workflowCode,
-                "Approved workbench request: " + workflowCode);
-        if (items.isEmpty()) {
-            Boolean exists = jdbcTemplate.queryForObject("""
-                    SELECT EXISTS (
-                        SELECT 1 FROM dms.vault_storage_wb WHERE wb_id = ?
-                    )
-                    """, Boolean.class, wbId);
-            if (!Boolean.TRUE.equals(exists)) {
-                throw new NoSuchElementException("Vault workbench request not found");
-            }
-        }
-        return items;
+    public boolean workbenchRequestExists(UUID wbId) {
+        Boolean exists = jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM dms.vault_storage_wb WHERE wb_id = ?
+                )
+                """, Boolean.class, wbId);
+        return Boolean.TRUE.equals(exists);
     }
 
     private VaultMaintenanceRecord createRequest(
@@ -707,18 +666,6 @@ public class VaultMaintenanceRepository {
                 """, approver,
                 request.wbId(), request.vaultTrayCode(), current.vaultId(), current.version());
         requireOneRow(updated, "Vault record was not updated during approval");
-    }
-
-    private VaultMaintenanceAuditItem mapAuditItem(ResultSet rs, int row) throws SQLException {
-        return new VaultMaintenanceAuditItem(
-                rs.getLong("audit_id"),
-                rs.getString("action_type"),
-                rs.getString("wflow_type"),
-                rs.getString("wflow_code"),
-                rs.getString("action_by"),
-                rs.getObject("action_at", OffsetDateTime.class),
-                rs.getString("action_description"),
-                rs.getString("remarks"));
     }
 
     private void insertAudit(

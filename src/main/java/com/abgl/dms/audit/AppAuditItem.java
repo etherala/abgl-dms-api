@@ -1,8 +1,8 @@
-package com.abgl.dms.vaultmaintenance;
+package com.abgl.dms.audit;
 
 import java.time.OffsetDateTime;
 
-public record VaultMaintenanceAuditItem(
+public record AppAuditItem(
         long auditId,
         String actionType,
         String workflowType,

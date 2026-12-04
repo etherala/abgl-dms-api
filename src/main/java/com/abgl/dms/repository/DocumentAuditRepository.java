@@ -1,10 +1,7 @@
 package com.abgl.dms.repository;
 
-import com.abgl.dms.documentaudit.DocumentAuditItem;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
-
-import java.util.List;
 
 @Repository
 public class DocumentAuditRepository {
@@ -46,20 +43,6 @@ public class DocumentAuditRepository {
             )
             """;
 
-    private static final String FIND_AUDIT = """
-            SELECT audit_id,
-                   action_type,
-                   wflow_type,
-                   wflow_code,
-                   action_by,
-                   action_at,
-                   action_description,
-                   remarks
-            FROM dms.app_audit
-            WHERE wflow_code = ?
-            ORDER BY action_at DESC, audit_id DESC
-            """;
-
     private final JdbcTemplate jdbcTemplate;
 
     public DocumentAuditRepository(JdbcTemplate jdbcTemplate) {
@@ -72,19 +55,4 @@ public class DocumentAuditRepository {
         return count != null && count > 0;
     }
 
-    public List<DocumentAuditItem> findAudit(long imageId) {
-        return jdbcTemplate.query(
-                FIND_AUDIT,
-                (resultSet, rowNumber) -> new DocumentAuditItem(
-                        resultSet.getLong("audit_id"),
-                        resultSet.getString("action_type"),
-                        resultSet.getString("wflow_type"),
-                        resultSet.getString("wflow_code"),
-                        resultSet.getString("action_by"),
-                        resultSet.getObject("action_at", java.time.OffsetDateTime.class),
-                        resultSet.getString("action_description"),
-                        resultSet.getString("remarks")
-                ),
-                Long.toString(imageId));
-    }
 }
