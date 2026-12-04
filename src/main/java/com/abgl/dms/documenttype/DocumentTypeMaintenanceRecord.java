@@ -1,0 +1,42 @@
+package com.abgl.dms.documenttype;
+
+import java.time.OffsetDateTime;
+import java.util.UUID;
+
+public record DocumentTypeMaintenanceRecord(
+        Long documentTypeId,
+        Long documentTypeAuId,
+        String documentTypeCode,
+        String documentCategory,
+        String documentTypeName,
+        String description,
+        Integer retentionPeriodValue,
+        String retentionPeriodUnit,
+        String masterRetentionCode,
+        boolean criticalIndicator,
+        String approvalType,
+        boolean expiryTrackingIndicator,
+        boolean expiryDateMandatory,
+        Integer advanceWarningDays,
+        Integer escalationDays,
+        boolean physicalStorageRequired,
+        String defaultStorageType,
+        boolean isActive,
+        String status,
+        String createdBy,
+        OffsetDateTime createdDatetime,
+        String updatedBy,
+        OffsetDateTime updatedDatetime,
+        String approvedBy,
+        OffsetDateTime approvedDatetime,
+        Integer version,
+        String submittedBy,
+        OffsetDateTime submittedDatetime,
+        String rejectedBy,
+        OffsetDateTime rejectedDatetime,
+        String rejectionRemarks,
+        String archivedBy,
+        OffsetDateTime archivedDatetime,
+        String actionType,
+        boolean workbench
+) {}
