@@ -3,7 +3,6 @@ package com.abgl.dms.repository;
 import com.abgl.dms.vaultmaintenance.VaultMaintenanceRecord;
 import com.abgl.dms.vaultmaintenance.VaultMaintenanceSearch;
 import com.abgl.dms.vaultmaintenance.VaultMaintenanceInput;
-import com.abgl.dms.vaultmaintenance.VaultMaintenanceAuditItem;
 import com.abgl.dms.vaultmaintenance.VaultHierarchyOption;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -186,34 +185,6 @@ class VaultMaintenanceRepositoryTest {
                 () -> repository.approve(pending.wbId(), "reviewer", "127.0.0.1"));
 
         verify(jdbcTemplate, never()).update(anyString(), ArgumentMatchers.<Object[]>any());
-    }
-
-    @Test
-    void workbenchAuditRemainsRetrievableAfterApprovalRemovesWorkbenchRow() {
-        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
-        UUID wbId = UUID.fromString("8ca2cc9c-9a7f-4de5-9a31-06e66d6e47d2");
-        VaultMaintenanceAuditItem approved = new VaultMaintenanceAuditItem(
-                1L, "A", "VAULT_STORAGE", "501", "reviewer", null,
-                "Approved vault record", "Approved workbench request: WB:" + wbId);
-        when(jdbcTemplate.query(
-                anyString(),
-                ArgumentMatchers.<RowMapper<VaultMaintenanceAuditItem>>any(),
-                eq("VAULT_STORAGE"),
-                eq("WB:" + wbId),
-                eq("Approved workbench request: WB:" + wbId))).thenReturn(List.of(approved));
-        VaultMaintenanceRepository repository = new VaultMaintenanceRepository(jdbcTemplate);
-
-        List<VaultMaintenanceAuditItem> items = repository.findWorkbenchAudit(wbId);
-
-        assertTrue(items.contains(approved));
-        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
-        verify(jdbcTemplate).query(
-                sqlCaptor.capture(),
-                ArgumentMatchers.<RowMapper<VaultMaintenanceAuditItem>>any(),
-                eq("VAULT_STORAGE"),
-                eq("WB:" + wbId),
-                eq("Approved workbench request: WB:" + wbId));
-        assertTrue(sqlCaptor.getValue().contains("action_description = 'Approved vault record'"));
     }
 
     private static void stubWorkbenchReadsAndDropdownValidation(

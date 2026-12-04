@@ -1,6 +1,6 @@
 package com.abgl.dms.controller;
 
-import com.abgl.dms.documentaudit.DocumentAuditItem;
+import com.abgl.dms.audit.AppAuditItem;
 import com.abgl.dms.documentaudit.DocumentAuditRequest;
 import com.abgl.dms.documentaudit.DocumentAuditService;
 import com.abgl.dms.documentupload.DocumentNotAccessibleException;
@@ -28,7 +28,7 @@ public class DocumentAuditController {
     }
 
     @PostMapping("/auditview")
-    public List<DocumentAuditItem> getAudit(
+    public List<AppAuditItem> getAudit(
             Authentication authentication,
             @Valid @RequestBody DocumentAuditRequest request) {
         try {

@@ -1,6 +1,5 @@
 package com.abgl.dms.repository;
 
-import com.abgl.dms.metadata.MetadataMaintenanceAuditItem;
 import com.abgl.dms.metadata.MetadataMaintenanceInput;
 import com.abgl.dms.metadata.MetadataMaintenancePage;
 import com.abgl.dms.metadata.MetadataMaintenanceRecord;
@@ -304,35 +303,6 @@ public class MetadataMaintenanceRepository {
         insertAudit("D", workbenchAuditCode(wbId), username,
                 "Deleted metadata draft", "Metadata workbench record deleted.", ipAddress);
         return findWorkbench(wbId);
-    }
-
-    public List<MetadataMaintenanceAuditItem> findAudit(long id) {
-        findRecord(id);
-        return findAuditByWorkflowCode(Long.toString(id));
-    }
-
-    public List<MetadataMaintenanceAuditItem> findWorkbenchAudit(UUID wbId) {
-        findWorkbench(wbId);
-        return findAuditByWorkflowCode(workbenchAuditCode(wbId));
-    }
-
-    private List<MetadataMaintenanceAuditItem> findAuditByWorkflowCode(String code) {
-        return jdbcTemplate.query("""
-                SELECT audit_id, action_type, wflow_type, wflow_code, action_by,
-                       action_at, action_description, remarks
-                FROM dms.app_audit
-                WHERE wflow_type = ? AND wflow_code = ?
-                ORDER BY action_at DESC, audit_id DESC
-                """, (rs, row) -> new MetadataMaintenanceAuditItem(
-                        rs.getLong("audit_id"),
-                        rs.getString("action_type"),
-                        rs.getString("wflow_type"),
-                        rs.getString("wflow_code"),
-                        rs.getString("action_by"),
-                        rs.getObject("action_at", OffsetDateTime.class),
-                        rs.getString("action_description"),
-                        rs.getString("remarks")),
-                WORKFLOW_TYPE, code);
     }
 
     private MetadataMaintenanceRecord insertWorkbench(

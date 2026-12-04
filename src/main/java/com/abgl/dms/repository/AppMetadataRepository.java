@@ -1,9 +1,11 @@
 package com.abgl.dms.repository;
 
+import com.abgl.dms.country.Country;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -22,6 +24,11 @@ public class AppMetadataRepository {
                    sd_code AS metadata_code,
                    sd_desc AS metadata_description
             FROM dms.app_sysdata_droplist
+            """;
+
+    private static final String FIND_COUNTRIES = """
+            SELECT country_code, country_name
+            FROM dms.app_country ac
             """;
 
     private final JdbcTemplate jdbcTemplate;
@@ -49,5 +56,11 @@ public class AppMetadataRepository {
             valuesByCode.put(metadataCode, metadataDescription);
         });
         return valuesByType;
+    }
+
+    public List<Country> findCountries() {
+        return jdbcTemplate.query(FIND_COUNTRIES, (resultSet, rowNum) -> new Country(
+                Objects.requireNonNull(resultSet.getString("country_code"), "Country code must not be null"),
+                Objects.requireNonNull(resultSet.getString("country_name"), "Country name must not be null")));
     }
 }
