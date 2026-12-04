@@ -1,6 +1,6 @@
 # Application audit API response
 
-Document audit view, user maintenance record audit, metadata maintenance audit, and vault maintenance audit endpoints all read from `dms.app_audit` through the shared application audit service.
+Document audit view, document-type maintenance, user maintenance record audit, metadata maintenance audit, and vault maintenance audit endpoints all read from `dms.app_audit` through the shared application audit service.
 
 Each audit endpoint returns a bare JSON array in descending action time and audit ID order. The item shape uses camelCase fields:
 
@@ -24,6 +24,8 @@ The shared query is scoped by both `wflow_type` and `wflow_code`. User and vault
 | View | Endpoint |
 |---|---|
 | Document audit view | `POST /api/documents/auditview` |
+| Document type record audit | `GET /api/document-types/maintenance/records/{id}/audit` |
+| Document type workbench audit | `GET /api/document-types/maintenance/workbench/{id}/audit` |
 | User maintenance record audit | `GET /api/users/maintenance/records/{userId}/audit` |
 | Metadata record audit | `GET /api/metadata/maintenance/records/{id}/audit` |
 | Metadata workbench audit | `GET /api/metadata/maintenance/workbench/{wbId}/audit` |
