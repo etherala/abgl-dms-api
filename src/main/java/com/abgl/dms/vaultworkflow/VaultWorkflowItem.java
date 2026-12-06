@@ -1,0 +1,44 @@
+package com.abgl.dms.vaultworkflow;
+
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+
+public record VaultWorkflowItem(
+        long workbenchId,
+        long imageId,
+        int imageVersion,
+        String workflowType,
+        String actionType,
+        Long sourceVaultId,
+        LocalDate vaultDate,
+        String vaultRecordedBy,
+        Long destinationVaultId,
+        String documentStatus,
+        OffsetDateTime retrievalDatetime,
+        OffsetDateTime expectedReturnDatetime,
+        String retrievedBy,
+        String retrievalPurpose,
+        OffsetDateTime returnDatetime,
+        String returnedBy,
+        String returnCondition,
+        String returnRemarks,
+        OffsetDateTime terminationDatetime,
+        String terminationReason,
+        String terminationMethod,
+        String sourceOrganizationCode,
+        String destinationOrganizationCode,
+        OffsetDateTime transferDatetime,
+        String transferReference,
+        String receivingOfficer,
+        OffsetDateTime receivedDatetime,
+        String transferRemarks,
+        String remarks,
+        String workflowStatus,
+        String createdBy,
+        OffsetDateTime createdDatetime,
+        String approvedBy,
+        OffsetDateTime approvedDatetime,
+        String rejectedBy,
+        OffsetDateTime rejectedDatetime,
+        String rejectionRemarks
+) {}

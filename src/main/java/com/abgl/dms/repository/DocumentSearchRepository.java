@@ -33,6 +33,7 @@ public class DocumentSearchRepository {
                   ON dtcm.collection_id = udc.collection_id
                 WHERE udc.user_id = du.user_id
                   AND dtcm.document_type = dt.document_type_code
+                  AND dtcm.is_active = TRUE
             )
               AND EXISTS (
                 SELECT 1
@@ -68,6 +69,17 @@ public class DocumentSearchRepository {
                    dt.retention_period_value,
                    dt.master_retention_code,
                    dt.physical_storage_required,
+                   dm.version = (
+                       SELECT MAX(latest.version) FROM dms.document_master latest
+                        WHERE latest.image_id = dm.image_id
+                   ) AS latest_version,
+                   (SELECT vd.doc_vault_status FROM dms.vault_document_mst vd
+                     WHERE vd.image_id = dm.image_id) AS vault_status,
+                   EXISTS (
+                       SELECT 1 FROM dms.vault_document_wb vwb
+                        WHERE vwb.image_id = dm.image_id
+                          AND vwb.workflow_status IN ('D', 'P')
+                   ) AS vault_workflow_pending,
                    amd.md_desc AS category_description,
                    (CURRENT_DATE - dm.created_datetime::date)::int AS day_pending,
                    (dm.expiry_date - CURRENT_DATE)::int AS days_remaining
@@ -97,6 +109,7 @@ public class DocumentSearchRepository {
                     ON dtcm.collection_id = udc.collection_id
                   WHERE udc.user_id = du.user_id
                     AND dtcm.document_type = dt.document_type_code
+                    AND dtcm.is_active = TRUE
               )
               AND EXISTS (
                   SELECT 1
@@ -225,6 +238,9 @@ public class DocumentSearchRepository {
                             resultSet.getBigDecimal("retention_period_value"),
                             resultSet.getString("master_retention_code"),
                             resultSet.getBoolean("physical_storage_required"),
+                            resultSet.getBoolean("latest_version"),
+                            resultSet.getString("vault_status"),
+                            resultSet.getBoolean("vault_workflow_pending"),
                             resultSet.getString("category_description"),
                             resultSet.getInt("day_pending"),
                             resultSet.getInt("day_pending") > approvalDays,

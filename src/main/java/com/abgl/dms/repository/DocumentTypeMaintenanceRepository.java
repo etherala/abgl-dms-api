@@ -111,8 +111,11 @@ public class DocumentTypeMaintenanceRepository {
         if (id == null) {
             throw new IllegalStateException("Document type draft was not created");
         }
+        replaceWorkbenchCollectionMappings(
+                input.documentTypeCode(), input.collectionIds(), username, 1, "I", null);
         insertAudit("I", workbenchAuditCode(id), username,
-                "Created document type draft", "Document type saved as a draft.", ipAddress);
+                "Created document type draft", collectionRemarks(
+                        "Document type saved as a draft.", input.collectionIds()), ipAddress);
         return findRecord(id);
     }
 
@@ -125,8 +128,11 @@ public class DocumentTypeMaintenanceRepository {
         ensureNoWorkbench(id);
         int nextVersion = nextVersion(approved);
         insertWorkbenchFromInput(id, input, username, nextVersion, "I", null);
+        replaceWorkbenchCollectionMappings(
+                input.documentTypeCode(), input.collectionIds(), username, nextVersion, "I", null);
         insertAudit("U", workbenchAuditCode(id), username,
-                "Created document type edit draft", "Approved document type copied to a new draft.", ipAddress);
+                "Created document type edit draft", collectionRemarks(
+                        "Approved document type copied to a new draft.", input.collectionIds()), ipAddress);
         return findRecord(id);
     }
 
@@ -156,8 +162,11 @@ public class DocumentTypeMaintenanceRepository {
                 input.physicalStorageRequired(), input.defaultStorageType(), input.isActive(),
                 username, id);
         requireOneRow(updated, "Document type draft was not saved");
+        replaceWorkbenchCollectionMappings(
+                input.documentTypeCode(), input.collectionIds(), username, draft.version(), "I", null);
         insertAudit("U", workbenchAuditCode(id), username,
-                "Updated document type draft", "Document type workbench record updated.", ipAddress);
+                "Updated document type draft", collectionRemarks(
+                        "Document type workbench record updated.", input.collectionIds()), ipAddress);
         return findRecord(id);
     }
 
@@ -173,6 +182,7 @@ public class DocumentTypeMaintenanceRepository {
                  WHERE document_type_id = ? AND status IN ('I', 'R')
                 """, username, username, id);
         requireOneRow(updated, "Only an initial or rejected document type draft can be submitted");
+        updateWorkbenchCollectionStatus(id, "P", username, null);
         insertAudit("P", workbenchAuditCode(id), username,
                 "Submitted document type", "Document type submitted for approval.", ipAddress);
         return findRecord(id);
@@ -185,8 +195,11 @@ public class DocumentTypeMaintenanceRepository {
         requireSameCode(approved, input);
         ensureNoWorkbench(id);
         insertWorkbenchFromInput(id, input, username, nextVersion(approved), "P", username);
+        replaceWorkbenchCollectionMappings(
+                input.documentTypeCode(), input.collectionIds(), username, nextVersion(approved), "P", username);
         insertAudit("U", workbenchAuditCode(id), username,
-                "Submitted document type changes", "Approved document type update submitted.", ipAddress);
+                "Submitted document type changes", collectionRemarks(
+                        "Approved document type update submitted.", input.collectionIds()), ipAddress);
         insertAudit("P", workbenchAuditCode(id), username,
                 "Submitted document type", "Document type submitted for approval.", ipAddress);
         return findRecord(id);
@@ -208,6 +221,8 @@ public class DocumentTypeMaintenanceRepository {
                 throw new IllegalStateException("Approved document type does not exist for this edit");
             }
             insertMaster(request, username);
+            insertApprovedCollectionMappings(
+                    request.documentTypeCode(), username, request.version(), request.collectionIds().size());
         } else {
             if (!"UPDATE".equals(request.actionType())) {
                 throw new IllegalStateException("Document type already exists in master");
@@ -217,7 +232,15 @@ public class DocumentTypeMaintenanceRepository {
                         "Document type changed after this request was created; create a new edit draft");
             }
             archiveMaster(current, username);
+            archiveApprovedCollectionMappings(
+                    current.documentTypeCode(), current.version(), username);
             updateMaster(request, username);
+            jdbcTemplate.update("""
+                    DELETE FROM dms.doc_type_collection_mapping
+                     WHERE document_type = ?
+                    """, request.documentTypeCode());
+            insertApprovedCollectionMappings(
+                    request.documentTypeCode(), username, request.version(), request.collectionIds().size());
         }
 
         jdbcTemplate.update("""
@@ -225,13 +248,18 @@ public class DocumentTypeMaintenanceRepository {
                    SET wflow_code = ?
                  WHERE wflow_type = ? AND wflow_code = ?
                 """, Long.toString(id), WORKFLOW_TYPE, workbenchAuditCode(id));
+        jdbcTemplate.update("""
+                DELETE FROM dms.doc_type_collection_mapping_wb
+                 WHERE document_type = ?
+                """, request.documentTypeCode());
         int removed = jdbcTemplate.update("""
                 DELETE FROM dms.document_type_master_wb
                  WHERE document_type_id = ? AND status = 'P'
                 """, id);
         requireOneRow(removed, "Approved document type request was not removed from workbench");
         insertAudit("A", Long.toString(id), username,
-                "Approved document type", "Document type workbench request approved.", ipAddress);
+                "Approved document type", collectionRemarks(
+                        "Document type workbench request approved.", request.collectionIds()), ipAddress);
         return findRecord(id);
     }
 
@@ -252,8 +280,9 @@ public class DocumentTypeMaintenanceRepository {
                  WHERE document_type_id = ? AND status = 'P'
                 """, username, reason, username, id);
         requireOneRow(updated, "Document type request was not rejected");
+        updateWorkbenchCollectionStatus(id, "R", username, reason);
         insertAudit("R", workbenchAuditCode(id), username,
-                "Rejected document type", reason, ipAddress);
+                "Rejected document type", collectionRemarks(reason, request.collectionIds()), ipAddress);
         return findRecord(id);
     }
 
@@ -264,7 +293,12 @@ public class DocumentTypeMaintenanceRepository {
             throw new IllegalStateException("Only an initial or rejected document type draft can be deleted");
         }
         insertAudit("D", workbenchAuditCode(id), username,
-                "Deleted document type draft", "Document type workbench record deleted.", ipAddress);
+                "Deleted document type draft", collectionRemarks(
+                        "Document type workbench record deleted.", draft.collectionIds()), ipAddress);
+        jdbcTemplate.update("""
+                DELETE FROM dms.doc_type_collection_mapping_wb
+                 WHERE document_type = ?
+                """, draft.documentTypeCode());
         int deleted = jdbcTemplate.update("""
                 DELETE FROM dms.document_type_master_wb
                  WHERE document_type_id = ? AND status IN ('I', 'R')
@@ -302,12 +336,15 @@ public class DocumentTypeMaintenanceRepository {
     }
 
     public List<DocumentTypeMaintenanceRecord> findHistory(long id) {
-        return jdbcTemplate.query("""
+        List<DocumentTypeMaintenanceRecord> history = jdbcTemplate.query("""
                 SELECT %s
                   FROM dms.document_type_master_au a
                  WHERE a.document_type_id = ?
                  ORDER BY a.version DESC, a.document_type_au_id DESC
                 """.formatted(HISTORY_COLUMNS), MAIN_MAPPER, id);
+        return history.stream()
+                .map(record -> withCollectionIds(record, CollectionSource.ARCHIVE))
+                .toList();
     }
 
     public DocumentTypeMaintenancePage search(
@@ -346,21 +383,27 @@ public class DocumentTypeMaintenanceRepository {
                 cte + "SELECT * FROM document_types" + where
                         + " ORDER BY document_type_code, document_type_id LIMIT ? OFFSET ?",
                 MAIN_MAPPER, pageParameters.toArray());
+        items = items.stream().map(record -> withCollectionIds(
+                record, record.workbench() ? CollectionSource.WORKBENCH : CollectionSource.MASTER)).toList();
         return new DocumentTypeMaintenancePage(items, Objects.requireNonNull(total), page, size);
     }
 
     public List<DocumentTypeMaintenanceRecord> findPending() {
-        return jdbcTemplate.query("""
+        List<DocumentTypeMaintenanceRecord> pending = jdbcTemplate.query("""
                 SELECT %s
                   FROM dms.document_type_master_wb w
                  WHERE w.status = 'P'
                  ORDER BY w.submitted_datetime, w.document_type_code
                 """.formatted(WORKBENCH_COLUMNS), WORKBENCH_MAPPER);
+        return pending.stream()
+                .map(record -> withCollectionIds(record, CollectionSource.WORKBENCH))
+                .toList();
     }
 
     private void insertWorkbenchFromInput(
             long id, DocumentTypeMaintenanceInput input, String username, int version,
             String status, String submitter) {
+        String submittedDatetime = "P".equals(status) ? "CURRENT_TIMESTAMP" : "NULL";
         jdbcTemplate.update("""
                 INSERT INTO dms.document_type_master_wb (
                     document_type_id, document_type_code, document_category, document_type_name,
@@ -369,13 +412,162 @@ public class DocumentTypeMaintenanceRepository {
                     advance_warning_days, escalation_days, physical_storage_required, default_storage_type,
                     is_active, status, version, created_by, submitted_by, submitted_datetime
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                          ?, ?, ?, CASE WHEN ? IS NULL THEN NULL ELSE CURRENT_TIMESTAMP END)
-                """, id, input.documentTypeCode(), input.documentCategory(), input.documentTypeName(),
+                          ?, ?, ?, %s)
+                """.formatted(submittedDatetime), id, input.documentTypeCode(), input.documentCategory(), input.documentTypeName(),
                 input.description(), input.retentionPeriodValue(), input.retentionPeriodUnit(),
                 input.masterRetentionCode(), input.criticalIndicator(), input.approvalType(),
                 input.expiryTrackingIndicator(), input.expiryDateMandatory(), input.advanceWarningDays(),
                 input.escalationDays(), input.physicalStorageRequired(), input.defaultStorageType(),
-                input.isActive(), status, version, username, submitter, submitter);
+                input.isActive(), status, version, username, submitter);
+    }
+
+    private void replaceWorkbenchCollectionMappings(
+            String documentTypeCode, List<String> collectionIds, String username,
+            int version, String status, String submitter) {
+        List<String> selected = collectionIds == null ? List.of() : collectionIds.stream().distinct().toList();
+        if (selected.isEmpty()) {
+            jdbcTemplate.update("""
+                    DELETE FROM dms.doc_type_collection_mapping_wb
+                     WHERE document_type = ?
+                    """, documentTypeCode);
+        } else {
+            String placeholders = String.join(",", java.util.Collections.nCopies(selected.size(), "?"));
+            List<Object> parameters = new ArrayList<>();
+            parameters.add(documentTypeCode);
+            parameters.addAll(selected);
+            jdbcTemplate.update("""
+                    DELETE FROM dms.doc_type_collection_mapping_wb
+                     WHERE document_type = ?
+                       AND collection_id NOT IN (%s)
+                    """.formatted(placeholders), parameters.toArray());
+        }
+
+        String submittedDatetime = "P".equals(status) ? "CURRENT_TIMESTAMP" : "NULL";
+        for (String collectionId : selected) {
+            int affected = jdbcTemplate.update("""
+                    INSERT INTO dms.doc_type_collection_mapping_wb (
+                        collection_id, document_type, is_active, created_by, version, status,
+                        submitted_by, submitted_datetime
+                    ) VALUES (?, ?, TRUE, ?, ?, ?, ?,
+                              %s)
+                    ON CONFLICT (collection_id, document_type) DO UPDATE
+                       SET is_active = TRUE, updated_by = ?, updated_datetime = CURRENT_TIMESTAMP,
+                           version = EXCLUDED.version, status = EXCLUDED.status,
+                           submitted_by = EXCLUDED.submitted_by,
+                           submitted_datetime = EXCLUDED.submitted_datetime,
+                           rejected_by = NULL, rejected_datetime = NULL, rejection_remarks = NULL
+                    """.formatted(submittedDatetime), collectionId, documentTypeCode, username,
+                    version, status, submitter, username);
+            requireOneRow(affected, "Document type collection draft mapping was not saved");
+        }
+    }
+
+    private void updateWorkbenchCollectionStatus(
+            long id, String status, String username, String rejectionRemarks) {
+        DocumentTypeMaintenanceRecord record = findWorkbenchForUpdate(id);
+        if ("R".equals(status)) {
+            jdbcTemplate.update("""
+                    UPDATE dms.doc_type_collection_mapping_wb
+                       SET status = 'R', rejected_by = ?, rejected_datetime = CURRENT_TIMESTAMP,
+                           rejection_remarks = ?, updated_by = ?, updated_datetime = CURRENT_TIMESTAMP
+                     WHERE document_type = ?
+                    """, username, rejectionRemarks, username, record.documentTypeCode());
+        } else {
+            jdbcTemplate.update("""
+                    UPDATE dms.doc_type_collection_mapping_wb
+                       SET status = 'P', submitted_by = ?, submitted_datetime = CURRENT_TIMESTAMP,
+                           updated_by = ?, updated_datetime = CURRENT_TIMESTAMP,
+                           rejected_by = NULL, rejected_datetime = NULL, rejection_remarks = NULL
+                     WHERE document_type = ?
+                    """, username, username, record.documentTypeCode());
+        }
+    }
+
+    private void insertApprovedCollectionMappings(
+            String documentTypeCode, String approver, Integer version, int expectedCount) {
+        int inserted = jdbcTemplate.update("""
+                INSERT INTO dms.doc_type_collection_mapping (
+                    collection_id, document_type, is_active, created_by, created_datetime,
+                    updated_by, updated_datetime, approved_by, approved_datetime, version
+                )
+                SELECT collection_id, document_type, is_active, created_by, created_datetime,
+                       updated_by, updated_datetime, ?, CURRENT_TIMESTAMP, ?
+                  FROM dms.doc_type_collection_mapping_wb
+                 WHERE document_type = ? AND status = 'P'
+                """, approver, version, documentTypeCode);
+        if (inserted != expectedCount) {
+            throw new IllegalStateException(
+                    "Approved document type collection mappings were not promoted: expected "
+                            + expectedCount + ", inserted " + inserted);
+        }
+    }
+
+    private void archiveApprovedCollectionMappings(
+            String documentTypeCode, Integer version, String archiver) {
+        jdbcTemplate.update("""
+                INSERT INTO dms.doc_type_collection_mapping_au (
+                    collection_id, document_type, is_active, created_by, created_datetime,
+                    updated_by, updated_datetime, approved_by, approved_datetime, version,
+                    archived_by
+                )
+                SELECT collection_id, document_type, is_active, created_by, created_datetime,
+                       updated_by, updated_datetime, approved_by, approved_datetime,
+                       COALESCE(version, ?), ?
+                  FROM dms.doc_type_collection_mapping
+                 WHERE document_type = ?
+                """, version, archiver, documentTypeCode);
+    }
+
+    private DocumentTypeMaintenanceRecord withCollectionIds(
+            DocumentTypeMaintenanceRecord record, CollectionSource source) {
+        List<String> collectionIds;
+        if (source == CollectionSource.ARCHIVE) {
+            collectionIds = jdbcTemplate.queryForList("""
+                    SELECT collection_id
+                      FROM dms.doc_type_collection_mapping_au
+                     WHERE document_type = ? AND version = ? AND is_active = TRUE
+                     ORDER BY collection_id
+                    """, String.class, record.documentTypeCode(), record.version());
+        } else if (source == CollectionSource.WORKBENCH) {
+            collectionIds = jdbcTemplate.queryForList("""
+                    SELECT collection_id
+                      FROM dms.doc_type_collection_mapping_wb
+                     WHERE document_type = ? AND is_active = TRUE
+                     ORDER BY collection_id
+                    """, String.class, record.documentTypeCode());
+        } else {
+            collectionIds = jdbcTemplate.queryForList("""
+                    SELECT collection_id
+                      FROM dms.doc_type_collection_mapping
+                     WHERE document_type = ? AND is_active = TRUE
+                     ORDER BY collection_id
+                    """, String.class, record.documentTypeCode());
+        }
+        return new DocumentTypeMaintenanceRecord(
+                record.documentTypeId(), record.documentTypeAuId(), record.documentTypeCode(),
+                record.documentCategory(), record.documentTypeName(), record.description(),
+                record.retentionPeriodValue(), record.retentionPeriodUnit(), record.masterRetentionCode(),
+                record.criticalIndicator(), record.approvalType(), record.expiryTrackingIndicator(),
+                record.expiryDateMandatory(), record.advanceWarningDays(), record.escalationDays(),
+                record.physicalStorageRequired(), record.defaultStorageType(), record.isActive(),
+                record.status(), record.createdBy(), record.createdDatetime(), record.updatedBy(),
+                record.updatedDatetime(), record.approvedBy(), record.approvedDatetime(), record.version(),
+                record.submittedBy(), record.submittedDatetime(), record.rejectedBy(), record.rejectedDatetime(),
+                record.rejectionRemarks(), record.archivedBy(), record.archivedDatetime(), record.actionType(),
+                record.workbench(), collectionIds);
+    }
+
+    private static String collectionRemarks(String message, List<String> collectionIds) {
+        if (collectionIds == null || collectionIds.isEmpty()) {
+            return message + " Collections: none.";
+        }
+        return message + " Collections: " + String.join(", ", collectionIds) + ".";
+    }
+
+    private enum CollectionSource {
+        WORKBENCH,
+        MASTER,
+        ARCHIVE
     }
 
     private void insertMaster(DocumentTypeMaintenanceRecord request, String approver) {
@@ -464,10 +656,10 @@ public class DocumentTypeMaintenanceRepository {
 
     private DocumentTypeMaintenanceRecord findWorkbenchForUpdate(long id) {
         try {
-            return jdbcTemplate.queryForObject(
+            return withCollectionIds(jdbcTemplate.queryForObject(
                     "SELECT " + WORKBENCH_COLUMNS
                             + " FROM dms.document_type_master_wb w WHERE w.document_type_id = ? FOR UPDATE",
-                    WORKBENCH_MAPPER, id);
+                    WORKBENCH_MAPPER, id), CollectionSource.WORKBENCH);
         } catch (EmptyResultDataAccessException exception) {
             throw new IllegalArgumentException("Document type workbench record not found");
         }
@@ -478,15 +670,16 @@ public class DocumentTypeMaintenanceRepository {
                 "SELECT " + WORKBENCH_COLUMNS
                         + " FROM dms.document_type_master_wb w WHERE w.document_type_id = ?",
                 WORKBENCH_MAPPER, id);
-        return records.isEmpty() ? null : records.getFirst();
+        return records.isEmpty() ? null
+                : withCollectionIds(records.getFirst(), CollectionSource.WORKBENCH);
     }
 
     private DocumentTypeMaintenanceRecord findMasterForUpdate(long id) {
         try {
-            return jdbcTemplate.queryForObject(
+            return withCollectionIds(jdbcTemplate.queryForObject(
                     "SELECT " + MASTER_COLUMNS
                             + " FROM dms.document_type_master m WHERE m.document_type_id = ? FOR UPDATE",
-                    MAIN_MAPPER, id);
+                    MAIN_MAPPER, id), CollectionSource.MASTER);
         } catch (EmptyResultDataAccessException exception) {
             throw new IllegalArgumentException("Approved document type not found");
         }
@@ -497,7 +690,8 @@ public class DocumentTypeMaintenanceRepository {
                 "SELECT " + MASTER_COLUMNS
                         + " FROM dms.document_type_master m WHERE m.document_type_id = ? FOR UPDATE",
                 MAIN_MAPPER, id);
-        return records.isEmpty() ? null : records.getFirst();
+        return records.isEmpty() ? null
+                : withCollectionIds(records.getFirst(), CollectionSource.MASTER);
     }
 
     private DocumentTypeMaintenanceRecord findMaster(long id) {
@@ -505,7 +699,8 @@ public class DocumentTypeMaintenanceRepository {
                 "SELECT " + MASTER_COLUMNS
                         + " FROM dms.document_type_master m WHERE m.document_type_id = ?",
                 MAIN_MAPPER, id);
-        return records.isEmpty() ? null : records.getFirst();
+        return records.isEmpty() ? null
+                : withCollectionIds(records.getFirst(), CollectionSource.MASTER);
     }
 
     private void ensureCodeAvailable(String code) {
@@ -558,6 +753,7 @@ public class DocumentTypeMaintenanceRepository {
 
     private static DocumentTypeMaintenanceRecord mapRecord(ResultSet rs, boolean workbench)
             throws SQLException {
+        boolean isWorkbench = workbench || rs.getString("action_type") != null;
         return new DocumentTypeMaintenanceRecord(
                 rs.getLong("document_type_id"),
                 getNullableLong(rs, "document_type_au_id"),
@@ -578,7 +774,7 @@ public class DocumentTypeMaintenanceRepository {
                 rs.getString("rejected_by"), rs.getObject("rejected_datetime", OffsetDateTime.class),
                 rs.getString("rejection_remarks"), rs.getString("archived_by"),
                 rs.getObject("archived_datetime", OffsetDateTime.class), rs.getString("action_type"),
-                workbench);
+                isWorkbench, List.of());
     }
 
     private static Long getNullableLong(ResultSet rs, String column) throws SQLException {
@@ -623,7 +819,8 @@ public class DocumentTypeMaintenanceRepository {
                 draft.createdBy(), draft.createdDatetime(), draft.updatedBy(), draft.updatedDatetime(),
                 draft.approvedBy(), draft.approvedDatetime(), draft.version(), draft.submittedBy(),
                 draft.submittedDatetime(), draft.rejectedBy(), draft.rejectedDatetime(),
-                draft.rejectionRemarks(), draft.archivedBy(), draft.archivedDatetime(), "DELETE", true);
+                draft.rejectionRemarks(), draft.archivedBy(), draft.archivedDatetime(), "DELETE", true,
+                draft.collectionIds());
     }
 
     private static void requireOneRow(int count, String message) {
