@@ -50,6 +50,10 @@ public class NavigationRepository {
             }
         }, username);
 
+        if (menus.containsKey("vault") || menus.containsKey("search")) {
+            menus.putIfAbsent("workflow", new NavigationItemBuilder(
+                    "workflow", "Vault Workflows", "workflow"));
+        }
         return menus.values().stream()
                 .map(menu -> new NavigationItem(menu.id, menu.label, menu.icon, List.copyOf(menu.subMenus)))
                 .toList();

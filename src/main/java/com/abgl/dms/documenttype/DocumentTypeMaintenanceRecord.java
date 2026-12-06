@@ -1,7 +1,7 @@
 package com.abgl.dms.documenttype;
 
 import java.time.OffsetDateTime;
-import java.util.UUID;
+import java.util.List;
 
 public record DocumentTypeMaintenanceRecord(
         Long documentTypeId,
@@ -38,5 +38,6 @@ public record DocumentTypeMaintenanceRecord(
         String archivedBy,
         OffsetDateTime archivedDatetime,
         String actionType,
-        boolean workbench
+        boolean workbench,
+        List<String> collectionIds
 ) {}

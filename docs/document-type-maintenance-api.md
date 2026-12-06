@@ -47,11 +47,12 @@ Create and edit endpoints accept the same camelCase fields:
   "escalationDays": 7,
   "physicalStorageRequired": true,
   "defaultStorageType": "PHYSICAL",
-  "isActive": true
+  "isActive": true,
+  "collectionIds": ["AUDIT", "LOAN"]
 }
 ```
 
-`documentTypeCode`, `documentCategory`, `documentTypeName`, and `approvalType` are required. The category must exist in the active metadata `DOC_CATEGORY` list. Approval types are `AUTO` and `MAKER_CHECKER`. `expiryDateMandatory=true` requires `expiryTrackingIndicator=true`. Retention values and warning/escalation days must be nonnegative when supplied.
+`documentTypeCode`, `documentCategory`, `documentTypeName`, `approvalType`, and `collectionIds` are required. `collectionIds` is an array of active `DOC_COLLECTION` metadata codes; send `[]` for no assignments. Each selected code is stored as a separate mapping row with `document_type` set to the immutable `documentTypeCode`; duplicate codes are normalized and stored once. The complete array replaces the draft's selection. The category must exist in the active metadata `DOC_CATEGORY` list. Approval types are `AUTO` and `MAKER_CHECKER`. `expiryDateMandatory=true` requires `expiryTrackingIndicator=true`. Retention values and warning/escalation days must be nonnegative when supplied.
 
 The API uses retention-unit codes `D`, `M`, `Y`, and `P` (days, months, years, permanent); full values `DAYS`, `MONTHS`, `YEARS`, and `PERMANENT` are accepted as input aliases. The repository translates between those API/workbench values and the master table’s long-form constraint values; AU snapshots store the abbreviated codes required by the supplied DDL.
 
@@ -75,6 +76,8 @@ Statuses are `I` (draft), `P` (pending), `R` (rejected), and `A` (approved). A w
 
 ## Promotion and history
 
-First approval inserts the existing WB `document_type_id` into master. An approved edit uses the same ID and next version. On subsequent approval, the complete old master snapshot is inserted into AU with `archived_by` set to the checker before master is updated. Approval, archival, master update, WB removal, and audit-code promotion happen in one transaction. Rejection and draft deletion do not change master or AU.
+First approval inserts the existing WB `document_type_id` into master and promotes one master collection-mapping row for every selected collection code. An approved edit uses the same ID and next version. On subsequent approval, the complete old master snapshot and every existing collection-mapping row are inserted into AU with `archived_by` set to the checker and the prior master version before master and its mapping set are updated. The mapping tables use one row per collection/document-type pair; collection arrays in API responses are derived from those rows. Approval, archival, master and mapping replacement, WB removal, and audit-code promotion happen in one transaction. Rejection preserves the workbench selection, while draft deletion removes associated WB mapping rows without changing master or AU.
+
+The WB mapping status constraint must be defined against its `status` column (not `workflow_status`). The setup script is `src/main/resources/db/manual/document_type_collection_mapping_maintenance.sql`.
 
 Audit responses use the common bare-array camelCase contract documented in [app-audit-api.md](app-audit-api.md).

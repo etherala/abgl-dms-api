@@ -2,7 +2,10 @@ package com.abgl.dms.documenttype;
 
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+
+import java.util.List;
 
 public record DocumentTypeMaintenanceInput(
         @NotBlank @Size(max = 30) String documentTypeCode,
@@ -20,5 +23,6 @@ public record DocumentTypeMaintenanceInput(
         @Min(0) Integer escalationDays,
         Boolean physicalStorageRequired,
         @Size(max = 50) String defaultStorageType,
-        Boolean isActive
+        Boolean isActive,
+        @NotNull List<@NotBlank @Size(max = 30) String> collectionIds
 ) {}

@@ -38,6 +38,7 @@ public class DocumentUploadRepository {
             WHERE LOWER(du.username) = LOWER(?)
               AND dt.document_type_code = ?
               AND dt.document_category = ?
+              AND dtcm.is_active = TRUE
               AND dt.is_active = TRUE
             LIMIT 1
             """;
@@ -116,6 +117,7 @@ public class DocumentUploadRepository {
                     ON dtcm.collection_id = udc.collection_id
                   WHERE udc.user_id = du.user_id
                     AND dtcm.document_type = dt.document_type_code
+                    AND dtcm.is_active = TRUE
               )
               AND EXISTS (
                   SELECT 1
@@ -151,6 +153,7 @@ public class DocumentUploadRepository {
                     ON dtcm.collection_id = udc.collection_id
                   WHERE udc.user_id = du.user_id
                     AND dtcm.document_type = dt.document_type_code
+                    AND dtcm.is_active = TRUE
               )
               AND EXISTS (
                   SELECT 1
@@ -295,6 +298,7 @@ public class DocumentUploadRepository {
                     ON dtcm.collection_id = udc.collection_id
                   WHERE udc.user_id = du.user_id
                     AND dtcm.document_type = dt.document_type_code
+                    AND dtcm.is_active = TRUE
               )
               AND EXISTS (
                   SELECT 1
