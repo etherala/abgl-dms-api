@@ -1,0 +1,324 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Created with Jaspersoft Studio version 6.21.5.final using JasperReports Library version 6.21.5-74d586df47b25dbd05bd0957999819196e59934a  -->
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd" name="RPT01_Document_Inventory_v1_3" pageWidth="842" pageHeight="595" orientation="Landscape" columnWidth="794" leftMargin="24" rightMargin="24" topMargin="22" bottomMargin="22" uuid="5ce02c01-c384-4ea7-bb90-1c461e4910ed">
+	<property name="com.jaspersoft.studio.data.defaultdataadapter" value="AlphaDocs_PostgreSQL"/>
+	<property name="com.jaspersoft.studio.data.sql.tables" value=""/>
+	<parameter name="P_USERNAME" class="java.lang.String"/>
+	<parameter name="P_COLLECTION" class="java.lang.String"/>
+	<parameter name="P_DOC_TYPE" class="java.lang.String"/>
+	<parameter name="P_REFERENCE" class="java.lang.String"/>
+	<parameter name="P_STATUS" class="java.lang.String"/>
+	<parameter name="P_DATE_FROM" class="java.sql.Date"/>
+	<parameter name="P_DATE_TO" class="java.sql.Date"/>
+	<parameter name="P_INCLUDE_ARCHIVED" class="java.lang.Boolean">
+		<defaultValueExpression><![CDATA[java.lang.Boolean.FALSE]]></defaultValueExpression>
+	</parameter>
+	<queryString language="SQL">
+		<![CDATA[SELECT
+  q.document_id,
+  q.image_id,
+  q.version,
+  q.collection_name,
+  q.document_type_code,
+  q.document_type_name,
+  q.document_category,
+  q.reference_code,
+  q.title,
+  q.document_date,
+  q.expiry_date,
+  CASE q.approval_status
+    WHEN 'A' THEN 'Approved'
+    WHEN 'I' THEN 'In Draft'
+    WHEN 'P' THEN 'Pending'
+    WHEN 'R' THEN 'Rejected'
+    ELSE q.approval_status
+  END AS approval_status,
+  q.is_archived,
+  q.created_datetime,
+  q.doc_file_name,
+  q.doc_size
+FROM dms.vw_dashboard_authorized_document q
+WHERE LOWER(q.username) = LOWER($P{P_USERNAME})
+  AND (NULLIF(CAST($P{P_COLLECTION} AS VARCHAR), '') IS NULL
+       OR CAST(q.collection_id AS VARCHAR) = $P{P_COLLECTION})
+  AND (NULLIF(CAST($P{P_DOC_TYPE} AS VARCHAR), '') IS NULL
+       OR q.document_type_code = $P{P_DOC_TYPE})
+  AND (NULLIF(CAST($P{P_REFERENCE} AS VARCHAR), '') IS NULL
+       OR q.reference_code = $P{P_REFERENCE})
+  AND (NULLIF(CAST($P{P_STATUS} AS VARCHAR), '') IS NULL
+       OR q.approval_status = $P{P_STATUS})
+  AND (CAST($P{P_DATE_FROM} AS DATE) IS NULL
+       OR q.document_date >= CAST($P{P_DATE_FROM} AS DATE))
+  AND (CAST($P{P_DATE_TO} AS DATE) IS NULL
+       OR q.document_date <= CAST($P{P_DATE_TO} AS DATE))
+  AND (COALESCE($P{P_INCLUDE_ARCHIVED}, FALSE) = TRUE
+       OR q.is_archived = FALSE)
+ORDER BY q.collection_name, q.document_type_name, q.reference_code,
+         q.document_date DESC, q.document_id]]>
+	</queryString>
+	<field name="document_id" class="java.lang.Long"/>
+	<field name="image_id" class="java.lang.Long"/>
+	<field name="collection_name" class="java.lang.String"/>
+	<field name="document_type_code" class="java.lang.String"/>
+	<field name="document_type_name" class="java.lang.String"/>
+	<field name="document_category" class="java.lang.String"/>
+	<field name="reference_code" class="java.lang.String"/>
+	<field name="title" class="java.lang.String"/>
+	<field name="document_date" class="java.sql.Date"/>
+	<field name="expiry_date" class="java.sql.Date"/>
+	<field name="approval_status" class="java.lang.String"/>
+	<field name="version" class="java.lang.Integer"/>
+	<field name="is_archived" class="java.lang.Boolean"/>
+	<field name="created_datetime" class="java.sql.Timestamp"/>
+	<field name="doc_file_name" class="java.lang.String"/>
+	<field name="doc_size" class="java.lang.Long"/>
+	<variable name="ROW_COUNT" class="java.lang.Integer" calculation="Count">
+		<variableExpression><![CDATA[$F{document_id}]]></variableExpression>
+	</variable>
+	<title>
+		<band height="67" splitType="Stretch">
+			<rectangle>
+				<reportElement mode="Opaque" x="0" y="0" width="794" height="49" backcolor="#17365D" uuid="4a939967-0eca-4ff8-930c-ffee0e10a3d7"/>
+			</rectangle>
+			<staticText>
+				<reportElement x="12" y="5" width="500" height="23" forecolor="#FFFFFF" uuid="d450d28e-d27c-4d35-8f84-de1aa4f44371"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="17" isBold="true"/>
+				</textElement>
+				<text><![CDATA[AlphaDocs | Document Inventory]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="12" y="29" width="450" height="16" forecolor="#FFFFFF" uuid="5fdbf315-741b-4cac-a193-3abe308fadee"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="10" isBold="false"/>
+				</textElement>
+				<text><![CDATA[RPT-01 | Authorized document register]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="565" y="5" width="211" height="18" forecolor="#FFFFFF" uuid="9f7d1112-9db5-4e8e-bc57-0a057d10e35f"/>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font size="9" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Generated on]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="565" y="24" width="211" height="18" forecolor="#FFFFFF" uuid="905c29b9-1211-4993-96f2-e5b5a23defab"/>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font size="9" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date())]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="0" y="51" width="42" height="15" uuid="2630dd27-91a8-426a-8ed1-79fa5e57079a"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="9" isBold="true"/>
+				</textElement>
+				<text><![CDATA[User:]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="43" y="51" width="150" height="15" uuid="e79b2321-5b7a-4392-be3a-f07c24e3c878"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="9" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$P{P_USERNAME}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="205" y="51" width="580" height="15" uuid="33e17423-3049-4a6d-bd89-f5f9c4ef04f3"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="8" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Date filters apply to Document Date.]]></text>
+			</staticText>
+		</band>
+	</title>
+	<columnHeader>
+		<band height="28" splitType="Stretch">
+			<rectangle>
+				<reportElement mode="Opaque" x="0" y="0" width="794" height="26" backcolor="#DCE8F4" uuid="45e7516d-a74e-42f0-854e-81e9e1f34874"/>
+			</rectangle>
+			<staticText>
+				<reportElement x="3" y="3" width="59" height="21" uuid="088b6224-5e41-4601-8a9f-fc1bbc0861c0"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Image ID]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="68" y="3" width="57" height="21" uuid="64bad056-fa49-44ac-8add-68c74a6fb038"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Version ID]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="131" y="3" width="64" height="21" uuid="43a6e0fd-9abd-49d8-9b30-dd018220f50d"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Collection]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="201" y="3" width="99" height="21" uuid="4d02ff7b-5d33-48fe-a832-f67ee9537ee6"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Document Type]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="306" y="3" width="69" height="21" uuid="7208a142-f9ff-4439-ba10-d1191919386b"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Reference]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="381" y="3" width="139" height="21" uuid="8a88485f-05c3-4946-ad9f-d0ac4cb1ee3f"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Document Title]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="526" y="3" width="68" height="21" uuid="38f4e1cf-b4c5-45f8-8764-00379c8c3d1f"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Doc Date]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="600" y="3" width="68" height="21" uuid="4ec2eec2-92a1-4daf-bb9d-8850b7cd0fcc"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Expiry]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="674" y="3" width="76" height="21" uuid="30fb67a3-3d2d-4229-b093-155ad870a5a9"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Approval]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="756" y="3" width="35" height="21" uuid="1a2aceeb-f76a-4cb8-81b9-99657eed2889"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Archived]]></text>
+			</staticText>
+		</band>
+	</columnHeader>
+	<detail>
+		<band height="29" splitType="Stretch">
+			<textField pattern="0" isBlankWhenNull="true">
+				<reportElement x="3" y="2" width="59" height="24" uuid="50bf444b-2f21-4b7b-a2d5-c893e62a8af2"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{image_id}]]></textFieldExpression>
+			</textField>
+			<textField pattern="0" isBlankWhenNull="true">
+				<reportElement x="68" y="2" width="57" height="24" uuid="d7c0116d-478a-4499-b705-1bfec9fb42d6"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{version}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="131" y="2" width="64" height="24" uuid="54e3141e-95bd-4ca7-bd3a-3dd155a48b85"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{collection_name}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="201" y="2" width="99" height="24" uuid="91057318-6dbe-4945-8bcd-cbe7620a4786"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{document_type_name}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="306" y="2" width="69" height="24" uuid="3da2d315-500b-4f3d-8d37-c21ebaebaa60"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{reference_code}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="381" y="2" width="139" height="24" uuid="72733330-cb4c-4b81-bc14-2766db12e2c2"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{title}]]></textFieldExpression>
+			</textField>
+			<textField pattern="yyyy-MM-dd" isBlankWhenNull="true">
+				<reportElement x="526" y="2" width="68" height="24" uuid="31058e47-ff88-4f20-9cd2-991ec869ec87"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{document_date}]]></textFieldExpression>
+			</textField>
+			<textField pattern="yyyy-MM-dd" isBlankWhenNull="true">
+				<reportElement x="600" y="2" width="68" height="24" uuid="7900b3e4-e5be-4307-bc11-6340db6dada3"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{expiry_date}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="674" y="2" width="76" height="24" uuid="eeaae977-11ad-44d5-a3ac-a18d540383df"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{approval_status}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="756" y="2" width="35" height="24" uuid="cb0512bc-c1e3-43d2-9031-27d7a9223fdf"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle">
+					<font size="7"/>
+				</textElement>
+				<textFieldExpression><![CDATA[Boolean.TRUE.equals($F{is_archived}) ? "Yes" : "No"]]></textFieldExpression>
+			</textField>
+		</band>
+	</detail>
+	<columnFooter>
+		<band height="18" splitType="Stretch">
+			<staticText>
+				<reportElement x="0" y="1" width="600" height="16" uuid="a655ccb9-b149-417b-8d6d-9b63561656e9"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="8" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Internal use | DMS access controls apply]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="660" y="1" width="130" height="16" uuid="7e8225fd-b103-4105-877c-a1f162158082"/>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font size="8" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA["Page " + $V{PAGE_NUMBER}]]></textFieldExpression>
+			</textField>
+		</band>
+	</columnFooter>
+	<summary>
+		<band height="32" splitType="Stretch">
+			<rectangle>
+				<reportElement mode="Opaque" x="0" y="0" width="794" height="2" backcolor="#17365D" uuid="299dbcf8-f705-4ab8-973b-6c9e4198c41f"/>
+			</rectangle>
+			<staticText>
+				<reportElement x="0" y="7" width="125" height="20" uuid="a065c6de-8dc2-475f-89f5-cf64003fb6d6"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="11" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Total documents:]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="125" y="7" width="120" height="20" uuid="d469f9d7-6238-420b-9343-88e4a03bf420"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="11" isBold="true"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$V{ROW_COUNT} == null ? 0 : $V{ROW_COUNT}]]></textFieldExpression>
+			</textField>
+		</band>
+	</summary>
+</jasperReport>

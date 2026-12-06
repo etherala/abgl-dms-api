@@ -54,6 +54,20 @@ public class NavigationRepository {
             menus.putIfAbsent("workflow", new NavigationItemBuilder(
                     "workflow", "Vault Workflows", "workflow"));
         }
+        Boolean hasReports = jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM dms.app_report_master arm
+                    JOIN dms.app_user_rpt_group_mst aurgm
+                      ON aurgm.report_group_id = arm.report_group
+                     AND aurgm.is_active = TRUE
+                    WHERE LOWER(aurgm.user_id) = LOWER(?)
+                      AND arm.is_active = TRUE
+                )
+                """, Boolean.class, username);
+        if (Boolean.TRUE.equals(hasReports)) {
+            menus.putIfAbsent("reports", new NavigationItemBuilder("reports", "Reports", "reports"));
+        }
         return menus.values().stream()
                 .map(menu -> new NavigationItem(menu.id, menu.label, menu.icon, List.copyOf(menu.subMenus)))
                 .toList();
