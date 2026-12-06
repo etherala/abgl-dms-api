@@ -1,0 +1,438 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Created with Jaspersoft Studio version 6.21.5.final using JasperReports Library version 6.21.5-74d586df47b25dbd05bd0957999819196e59934a  -->
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd" name="RPT02_Document_Expiry_Exceptions_v1_0" pageWidth="842" pageHeight="595" orientation="Landscape" whenNoDataType="AllSectionsNoDetail" columnWidth="794" leftMargin="24" rightMargin="24" topMargin="22" bottomMargin="22" uuid="94f8c1fb-5749-4b77-8ac1-e10b5bf8796f">
+	<property name="com.jaspersoft.studio.data.defaultdataadapter" value="AlphaDocs_PostgreSQL"/>
+	<property name="com.jaspersoft.studio.data.sql.tables" value=""/>
+	<parameter name="P_USERNAME" class="java.lang.String"/>
+	<parameter name="P_AS_OF_DATE" class="java.sql.Date">
+		<defaultValueExpression><![CDATA[new java.sql.Date(System.currentTimeMillis())]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_COLLECTION" class="java.lang.String"/>
+	<parameter name="P_DOC_TYPE" class="java.lang.String"/>
+	<parameter name="P_REFERENCE" class="java.lang.String"/>
+	<parameter name="P_EXCEPTION" class="java.lang.String"/>
+	<parameter name="P_INCLUDE_ARCHIVED" class="java.lang.Boolean">
+		<defaultValueExpression><![CDATA[java.lang.Boolean.FALSE]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_ONLY_CRITICAL" class="java.lang.Boolean">
+		<defaultValueExpression><![CDATA[java.lang.Boolean.FALSE]]></defaultValueExpression>
+	</parameter>
+	<queryString language="SQL">
+		<![CDATA[WITH authorized AS (
+    SELECT
+        q.document_id,
+        q.image_id,
+        q.version,
+        q.collection_id,
+        q.collection_name,
+        q.document_type_code,
+        q.document_type_name,
+        q.reference_code,
+        q.title,
+        q.expiry_date,
+        q.approval_status,
+        q.is_archived,
+        q.critical_indicator,
+        dt.expiry_date_mandatory,
+        dt.expiry_tracking_indicator
+    FROM dms.vw_dashboard_authorized_document q
+    JOIN dms.document_type_master dt
+        ON dt.document_type_code = q.document_type_code
+       AND dt.is_active = TRUE
+    WHERE LOWER(q.username) = LOWER($P{P_USERNAME})
+
+      AND (
+          NULLIF(CAST($P{P_COLLECTION} AS VARCHAR), '') IS NULL
+          OR CAST(q.collection_id AS VARCHAR) = $P{P_COLLECTION}
+      )
+
+      AND (
+          NULLIF(CAST($P{P_DOC_TYPE} AS VARCHAR), '') IS NULL
+          OR q.document_type_code = $P{P_DOC_TYPE}
+      )
+
+      AND (
+          NULLIF(CAST($P{P_REFERENCE} AS VARCHAR), '') IS NULL
+          OR q.reference_code = $P{P_REFERENCE}
+      )
+
+      AND (
+          COALESCE($P{P_INCLUDE_ARCHIVED}, FALSE) = TRUE
+          OR q.is_archived = FALSE
+      )
+
+      AND (
+          COALESCE($P{P_ONLY_CRITICAL}, FALSE) = FALSE
+          OR q.critical_indicator = TRUE
+      )
+),
+
+classified AS (
+    SELECT
+        a.*,
+
+        CASE
+            WHEN a.expiry_date IS NULL THEN NULL
+            ELSE
+                CAST(a.expiry_date AS DATE)
+                - CAST($P{P_AS_OF_DATE} AS DATE)
+        END AS days_to_expiry,
+
+        CASE
+            WHEN a.expiry_date IS NULL
+                 AND a.expiry_date_mandatory = TRUE
+                THEN 'Missing mandatory expiry'
+
+            WHEN a.expiry_date IS NOT NULL
+                 AND a.expiry_date < CAST($P{P_AS_OF_DATE} AS DATE)
+                THEN 'Expired'
+
+            WHEN a.expiry_date IS NOT NULL
+                 AND a.expiry_date <=
+                     CAST($P{P_AS_OF_DATE} AS DATE) + 30
+                THEN 'Expiring 0-30 days'
+
+            WHEN a.expiry_date IS NOT NULL
+                 AND a.expiry_date <=
+                     CAST($P{P_AS_OF_DATE} AS DATE) + 90
+                THEN 'Expiring 31-90 days'
+
+            ELSE NULL
+        END AS exception_status
+
+    FROM authorized a
+
+    WHERE
+        a.expiry_date IS NOT NULL
+        OR a.expiry_date_mandatory = TRUE
+)
+
+SELECT
+    c.document_id,
+    c.image_id,
+    c.version,
+    c.collection_name,
+    c.document_type_name,
+    c.reference_code,
+    c.title,
+    c.expiry_date,
+    c.days_to_expiry,
+    c.exception_status,
+
+    CASE c.approval_status
+        WHEN 'A' THEN 'Approved'
+        WHEN 'I' THEN 'In Draft'
+        WHEN 'P' THEN 'Pending'
+        WHEN 'R' THEN 'Rejected'
+        ELSE c.approval_status
+    END AS approval_status,
+
+    c.critical_indicator,
+    c.is_archived
+
+FROM classified c
+
+WHERE c.exception_status IS NOT NULL
+
+  AND (
+      NULLIF(CAST($P{P_EXCEPTION} AS VARCHAR), '') IS NULL
+      OR c.exception_status = $P{P_EXCEPTION}
+  )
+
+ORDER BY
+    CASE c.exception_status
+        WHEN 'Missing mandatory expiry' THEN 1
+        WHEN 'Expired' THEN 2
+        WHEN 'Expiring 0-30 days' THEN 3
+        WHEN 'Expiring 31-90 days' THEN 4
+        ELSE 5
+    END,
+    c.expiry_date NULLS FIRST,
+    c.collection_name,
+    c.reference_code,
+    c.document_id]]>
+	</queryString>
+	<field name="document_id" class="java.lang.Long"/>
+	<field name="image_id" class="java.lang.Long"/>
+	<field name="version" class="java.lang.Integer"/>
+	<field name="collection_name" class="java.lang.String"/>
+	<field name="document_type_name" class="java.lang.String"/>
+	<field name="reference_code" class="java.lang.String"/>
+	<field name="title" class="java.lang.String"/>
+	<field name="expiry_date" class="java.sql.Date"/>
+	<field name="days_to_expiry" class="java.lang.Integer"/>
+	<field name="exception_status" class="java.lang.String"/>
+	<field name="approval_status" class="java.lang.String"/>
+	<field name="critical_indicator" class="java.lang.Boolean"/>
+	<field name="is_archived" class="java.lang.Boolean"/>
+	<variable name="ROW_COUNT" class="java.lang.Integer" calculation="Count">
+		<variableExpression><![CDATA[$F{document_id}]]></variableExpression>
+	</variable>
+	<title>
+		<band height="72" splitType="Stretch">
+			<rectangle>
+				<reportElement mode="Opaque" x="0" y="0" width="794" height="50" backcolor="#17365D" uuid="1726c722-2202-41ce-8cc1-ed6ecfb65a39"/>
+			</rectangle>
+			<staticText>
+				<reportElement x="12" y="5" width="515" height="23" forecolor="#FFFFFF" uuid="0e8461ab-4532-4ca4-820d-c1de351b15e8"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="16" isBold="true"/>
+				</textElement>
+				<text><![CDATA[AlphaDocs | Document Expiry & Exceptions]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="12" y="29" width="550" height="16" forecolor="#FFFFFF" uuid="a9ab3b0d-eb1e-4339-afba-07b1b44153eb"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="9" isBold="false"/>
+				</textElement>
+				<text><![CDATA[RPT-02 | Expired, upcoming expiry and mandatory-date exceptions]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="605" y="5" width="171" height="17" forecolor="#FFFFFF" uuid="08058d20-90af-40a9-bf3a-8c6028f1923b"/>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font size="8" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Generated on]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="605" y="26" width="171" height="17" forecolor="#FFFFFF" uuid="7d3324f2-c732-4395-b27a-f01f2634061a"/>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font size="8" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date())]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="0" y="53" width="35" height="16" uuid="bc7a4381-9b3b-4798-a2eb-f7b6d5121a06"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[User:]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="38" y="53" width="135" height="16" uuid="3c4dc72c-aa11-435f-b0ef-02bb8af24889"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="8" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$P{P_USERNAME}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="198" y="53" width="40" height="16" uuid="8942cc5e-2c73-473b-a7e9-30642a0b19ba"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[As of:]]></text>
+			</staticText>
+			<textField pattern="yyyy-MM-dd" isBlankWhenNull="true">
+				<reportElement x="241" y="53" width="86" height="16" uuid="417282d2-1752-4474-95f7-56647ca4597b"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="8" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$P{P_AS_OF_DATE}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="347" y="53" width="442" height="16" uuid="ad1e4c92-1993-4bd5-a402-c79ecaa39b2c"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="8" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Expiry tracked only | 0-30 and 31-90 day windows]]></text>
+			</staticText>
+		</band>
+	</title>
+	<columnHeader>
+		<band height="27" splitType="Stretch">
+			<rectangle>
+				<reportElement mode="Opaque" x="0" y="0" width="794" height="25" backcolor="#DCE8F4" uuid="ae34e30e-7c8b-4284-8ebc-4381adcc92eb"/>
+			</rectangle>
+			<staticText>
+				<reportElement x="3" y="3" width="48" height="19" uuid="596ce1fc-c85a-493b-8d01-b345238eb2f3"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Image ID]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="56" y="3" width="54" height="19" uuid="3324f700-ae55-47c8-bf57-27063fdeb159"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Version ID]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="115" y="3" width="69" height="19" uuid="8fad80fc-3481-4ee4-b5b9-aff057721485"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Collection]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="189" y="3" width="99" height="19" uuid="8077000c-8405-4264-91d1-62547ad5156a"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Document Type]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="293" y="3" width="65" height="19" uuid="9e27ddf0-3ee1-4262-a4ba-3def6ed94ca5"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Reference]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="363" y="3" width="127" height="19" uuid="89b6a105-6098-4be7-aa61-520d2da38c0c"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Document Title]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="495" y="3" width="68" height="19" uuid="4f0ea2a4-49af-4a80-88b1-51a84d95359e"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Expiry Date]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="568" y="3" width="38" height="19" uuid="eaa7592b-068c-408a-b72e-f03fb61f5431"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Days]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="611" y="3" width="108" height="19" uuid="0e81c33e-d4f2-4b73-95ef-79fad1d03c55"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Exception]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="724" y="3" width="68" height="19" uuid="e08d970f-5c72-4512-98c2-d6f0a2dd334a"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Approval]]></text>
+			</staticText>
+		</band>
+	</columnHeader>
+	<detail>
+		<band height="25" splitType="Stretch">
+			<textField pattern="0" isBlankWhenNull="true">
+				<reportElement x="3" y="2" width="48" height="21" uuid="326a7fe3-a0a8-4705-88b1-db35c9ffbfcc"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{image_id}]]></textFieldExpression>
+			</textField>
+			<textField pattern="0" isBlankWhenNull="true">
+				<reportElement x="56" y="2" width="54" height="21" uuid="07b52420-e1e3-4bf5-9ccc-7bcc51817256"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{version}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="115" y="2" width="69" height="21" uuid="c6d2634e-feb9-4f20-a86a-92f5e9091096"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{collection_name}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="189" y="2" width="99" height="21" uuid="3a1cbff1-d469-44e7-b51b-bd1649ecbee7"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{document_type_name}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="293" y="2" width="65" height="21" uuid="8ac8bd06-37ea-4c69-b977-2a2dd76826c8"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{reference_code}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="363" y="2" width="127" height="21" uuid="5ed87eac-9e1e-41e3-b619-bfafa13e02e8"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{title}]]></textFieldExpression>
+			</textField>
+			<textField pattern="yyyy-MM-dd" isBlankWhenNull="true">
+				<reportElement x="495" y="2" width="68" height="21" uuid="421fa851-3c03-4287-a9e5-56f4d88e0884"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{expiry_date}]]></textFieldExpression>
+			</textField>
+			<textField pattern="0" isBlankWhenNull="true">
+				<reportElement x="568" y="2" width="38" height="21" uuid="5d8c6509-ea0d-4f5f-8249-251da7fd5df1"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{days_to_expiry}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="611" y="2" width="108" height="21" uuid="73904a1f-4119-4951-b131-99a7513e37be"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{exception_status}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="724" y="2" width="68" height="21" uuid="3ca22ffb-2d9a-40ae-ae1d-720a4cdb5a2d"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{approval_status}]]></textFieldExpression>
+			</textField>
+		</band>
+	</detail>
+	<columnFooter>
+		<band height="19" splitType="Stretch">
+			<staticText>
+				<reportElement x="0" y="1" width="550" height="16" uuid="576cc9a0-39c8-4112-afcc-720f73f74e15"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="8" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Internal use | Document access controls apply]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="664" y="1" width="125" height="16" uuid="2063c531-4f19-4695-bf45-671a029aa791"/>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font size="8" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA["Page " + $V{PAGE_NUMBER}]]></textFieldExpression>
+			</textField>
+		</band>
+	</columnFooter>
+	<summary>
+		<band height="38" splitType="Stretch">
+			<rectangle>
+				<reportElement mode="Opaque" x="0" y="0" width="794" height="2" backcolor="#17365D" uuid="fcaa1383-22a6-47d0-b101-d48ec03d9b9f"/>
+			</rectangle>
+			<staticText>
+				<reportElement x="0" y="8" width="140" height="19" uuid="cc8b7fc6-a1a0-4cd4-a98b-71832c3613e4"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="10" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Total exceptions:]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="140" y="8" width="105" height="19" uuid="afa71cc3-b386-4447-8722-68748ae2cd1d"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="10" isBold="true"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$V{ROW_COUNT} == null ? 0 : $V{ROW_COUNT}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="320" y="8" width="470" height="19" uuid="02e59043-1bba-4225-8aef-0076ae1a0b6f"/>
+				<textElement textAlignment="Left" verticalAlignment="Middle">
+					<font size="8" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Includes only authorized tracked documents]]></text>
+			</staticText>
+		</band>
+	</summary>
+</jasperReport>

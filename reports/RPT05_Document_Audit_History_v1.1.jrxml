@@ -1,0 +1,506 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="RPT05_Document_Audit_History_v1_1" pageWidth="842" pageHeight="595" orientation="Landscape" columnWidth="794" leftMargin="24" rightMargin="24" topMargin="18" bottomMargin="18" whenNoDataType="AllSectionsNoDetail" uuid="00e5168e-cabc-475d-899e-51f62e0bc67f" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd">
+  <property name="com.jaspersoft.studio.data.defaultdataadapter" value="AlphaDocs_PostgreSQL"/>
+  <parameter name="P_USERNAME" class="java.lang.String"/>
+  <parameter name="P_USER_INVOLVED" class="java.lang.String"/>
+  <parameter name="P_REFERENCE" class="java.lang.String"/>
+  <parameter name="P_STATUS" class="java.lang.String"/>
+  <parameter name="P_DATE_FROM" class="java.sql.Date"/>
+  <parameter name="P_DATE_TO" class="java.sql.Date"/>
+  <parameter name="P_INCLUDE_ARCHIVED" class="java.lang.Boolean">
+    <defaultValueExpression>java.lang.Boolean.FALSE</defaultValueExpression>
+  </parameter>
+  <queryString language="SQL">WITH authorized AS (
+ SELECT q.document_id, q.image_id,
+        STRING_AGG(DISTINCT q.collection_name, ', ' ORDER BY q.collection_name) AS collection_name,
+        BOOL_OR(q.is_archived) AS is_archived
+ FROM dms.vw_dashboard_authorized_document q
+ WHERE LOWER(q.username) = LOWER($P{P_USERNAME})
+ GROUP BY q.document_id, q.image_id
+), snapshots AS (
+ SELECT a.document_id, a.image_id, a.version, a.reference_code,
+        a.title, a.audit_date, a.approval_status,
+        a.created_by, a.created_datetime, a.updated_by, a.updated_datetime,
+        a.approved_by, a.approved_datetime, a.is_archived AS snapshot_archived,
+        au.collection_name, au.is_archived AS current_archived,
+        a.document_type
+ FROM dms.document_audit a
+ JOIN authorized au ON au.document_id = a.document_id AND au.image_id = a.image_id
+ WHERE (COALESCE($P{P_INCLUDE_ARCHIVED}, FALSE) = TRUE OR au.is_archived = FALSE)
+   AND (NULLIF(CAST($P{P_REFERENCE} AS VARCHAR), '') IS NULL
+        OR a.reference_code = CAST($P{P_REFERENCE} AS VARCHAR))
+   AND (NULLIF(CAST($P{P_STATUS} AS VARCHAR), '') IS NULL
+        OR a.approval_status = CAST($P{P_STATUS} AS VARCHAR))
+   AND (NULLIF(CAST($P{P_USER_INVOLVED} AS VARCHAR), '') IS NULL
+        OR LOWER(a.created_by) = LOWER(CAST($P{P_USER_INVOLVED} AS VARCHAR))
+        OR LOWER(a.updated_by) = LOWER(CAST($P{P_USER_INVOLVED} AS VARCHAR))
+        OR LOWER(a.approved_by) = LOWER(CAST($P{P_USER_INVOLVED} AS VARCHAR)))
+   AND (CAST($P{P_DATE_FROM} AS DATE) IS NULL
+        OR CAST(a.audit_date AS DATE) &gt;= CAST($P{P_DATE_FROM} AS DATE))
+   AND (CAST($P{P_DATE_TO} AS DATE) IS NULL
+        OR CAST(a.audit_date AS DATE) &lt;= CAST($P{P_DATE_TO} AS DATE))
+)
+SELECT document_id, image_id, version, collection_name, reference_code,
+       title, audit_date, created_by, created_datetime, updated_by, updated_datetime,
+       approved_by, approved_datetime, snapshot_archived, current_archived,
+       document_type, approval_status AS status_code,
+       CASE approval_status
+         WHEN 'A' THEN 'Approved' WHEN 'I' THEN 'In Draft'
+         WHEN 'P' THEN 'Pending' WHEN 'R' THEN 'Rejected'
+         WHEN 'D' THEN 'D' ELSE approval_status END AS approval_status
+FROM snapshots
+ORDER BY audit_date DESC, image_id, version</queryString>
+  <field name="document_id" class="java.lang.Long"/>
+  <field name="image_id" class="java.lang.Long"/>
+  <field name="version" class="java.lang.Integer"/>
+  <field name="collection_name" class="java.lang.String"/>
+  <field name="reference_code" class="java.lang.String"/>
+  <field name="title" class="java.lang.String"/>
+  <field name="audit_date" class="java.sql.Timestamp"/>
+  <field name="created_by" class="java.lang.String"/>
+  <field name="created_datetime" class="java.sql.Timestamp"/>
+  <field name="updated_by" class="java.lang.String"/>
+  <field name="updated_datetime" class="java.sql.Timestamp"/>
+  <field name="approved_by" class="java.lang.String"/>
+  <field name="approved_datetime" class="java.sql.Timestamp"/>
+  <field name="snapshot_archived" class="java.lang.Boolean"/>
+  <field name="current_archived" class="java.lang.Boolean"/>
+  <field name="document_type" class="java.lang.String"/>
+  <field name="status_code" class="java.lang.String"/>
+  <field name="approval_status" class="java.lang.String"/>
+  <variable name="TOTAL_SNAPSHOTS" class="java.lang.Integer" calculation="Count">
+    <variableExpression>$F{image_id}</variableExpression>
+  </variable>
+  <variable name="DISTINCT_IMAGES" class="java.lang.Integer" calculation="DistinctCount">
+    <variableExpression>$F{image_id}</variableExpression>
+  </variable>
+  <variable name="APPROVED" class="java.lang.Integer" calculation="Sum">
+    <variableExpression>"A".equals($F{status_code}) ? 1 : 0</variableExpression>
+  </variable>
+  <variable name="PENDING" class="java.lang.Integer" calculation="Sum">
+    <variableExpression>"P".equals($F{status_code}) ? 1 : 0</variableExpression>
+  </variable>
+  <variable name="REJECTED" class="java.lang.Integer" calculation="Sum">
+    <variableExpression>"R".equals($F{status_code}) ? 1 : 0</variableExpression>
+  </variable>
+  <variable name="IN_DRAFT" class="java.lang.Integer" calculation="Sum">
+    <variableExpression>"I".equals($F{status_code}) ? 1 : 0</variableExpression>
+  </variable>
+  <title>
+    <band height="116" splitType="Stretch">
+      <rectangle>
+        <reportElement x="0" y="0" width="794" height="48" uuid="39082710-25f5-49fb-87ad-6e84aac1c2bf" mode="Opaque" backcolor="#17365D"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="12" y="3" width="600" height="25" uuid="c26afad9-bccf-4ba7-b6c6-6fa772a1cd62" forecolor="#FFFFFF"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="17" isBold="true"/>
+        </textElement>
+        <text>AlphaDocs | Document Audit History</text>
+      </staticText>
+      <staticText>
+        <reportElement x="12" y="28" width="620" height="16" uuid="c5d7d270-56bc-40d9-9c59-88660513a8d3" forecolor="#FFFFFF"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="9" isBold="false"/>
+        </textElement>
+        <text>RPT-05 | Document audit snapshots, not action-level activity</text>
+      </staticText>
+      <staticText>
+        <reportElement x="652" y="2" width="129" height="15" uuid="f0efceab-3431-4884-83d0-739838e801ff" forecolor="#FFFFFF"/>
+        <textElement textAlignment="Right" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <text>Generated on</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="615" y="19" width="165" height="17" uuid="664599f7-d0e2-4f5a-976d-9fd1e61218ee" forecolor="#FFFFFF"/>
+        <textElement textAlignment="Right" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <textFieldExpression>new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date())</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="0" y="50" width="37" height="16" uuid="6a549869-e592-4a68-9fba-bdc5ec9e03f4"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="8.5" isBold="true"/>
+        </textElement>
+        <text>User:</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="38" y="50" width="115" height="16" uuid="bfbf678f-4391-4549-8ec4-ed6e32b6040c"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="8.5" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$P{P_USERNAME}</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="170" y="50" width="622" height="16" uuid="c1966530-2f10-4421-ac97-ad301e5805e8"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <text>Audit Date filter | Counts are audit snapshots, not current document counts.</text>
+      </staticText>
+      <rectangle>
+        <reportElement x="0" y="70" width="126" height="41" uuid="8bf3e435-e50b-494f-86bb-cce413d7087a" mode="Opaque" backcolor="#E5EDF7"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="5" y="73" width="116" height="14" uuid="84b30455-fbf2-4bc9-985a-3a9e1eb33af6" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.6" isBold="false"/>
+        </textElement>
+        <text>Audit snapshots</text>
+      </staticText>
+      <textField isBlankWhenNull="true" evaluationTime="Report">
+        <reportElement x="5" y="87" width="112" height="21" uuid="f8418266-9d16-4820-b6e5-bba8b51965a4" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="14" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{TOTAL_SNAPSHOTS} == null ? 0 : $V{TOTAL_SNAPSHOTS}</textFieldExpression>
+      </textField>
+      <rectangle>
+        <reportElement x="133" y="70" width="126" height="41" uuid="6c35b555-0a9d-4504-88be-d83e16ca6f5d" mode="Opaque" backcolor="#E5EDF7"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="138" y="73" width="116" height="14" uuid="5c9f7698-4329-4065-a886-ae6f3c21a91d" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.6" isBold="false"/>
+        </textElement>
+        <text>Distinct images</text>
+      </staticText>
+      <textField isBlankWhenNull="true" evaluationTime="Report">
+        <reportElement x="138" y="87" width="112" height="21" uuid="89bb2e20-af1c-41dd-990e-fefc010a5070" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="14" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{DISTINCT_IMAGES} == null ? 0 : $V{DISTINCT_IMAGES}</textFieldExpression>
+      </textField>
+      <rectangle>
+        <reportElement x="266" y="70" width="126" height="41" uuid="dcb91888-f0d9-4881-bea8-6613c7f7a09d" mode="Opaque" backcolor="#E5EDF7"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="271" y="73" width="116" height="14" uuid="1f3b9973-602f-4a2e-a393-b825649943d0" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.6" isBold="false"/>
+        </textElement>
+        <text>Approved</text>
+      </staticText>
+      <textField isBlankWhenNull="true" evaluationTime="Report">
+        <reportElement x="271" y="87" width="112" height="21" uuid="96a616ff-c9cd-4802-a528-1d4e9f4c07d4" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="14" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{APPROVED} == null ? 0 : $V{APPROVED}</textFieldExpression>
+      </textField>
+      <rectangle>
+        <reportElement x="399" y="70" width="126" height="41" uuid="524711e9-a8cf-44eb-ba7f-ec6444f90420" mode="Opaque" backcolor="#E5EDF7"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="404" y="73" width="116" height="14" uuid="ae339ca7-70d3-40e2-917d-9c8e96889e83" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.6" isBold="false"/>
+        </textElement>
+        <text>Pending</text>
+      </staticText>
+      <textField isBlankWhenNull="true" evaluationTime="Report">
+        <reportElement x="404" y="87" width="112" height="21" uuid="6630ab35-53da-4f16-9474-1f20fd97796b" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="14" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{PENDING} == null ? 0 : $V{PENDING}</textFieldExpression>
+      </textField>
+      <rectangle>
+        <reportElement x="532" y="70" width="126" height="41" uuid="afde25c1-ddd5-4595-b51c-9842d50b1387" mode="Opaque" backcolor="#E5EDF7"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="537" y="73" width="116" height="14" uuid="0652c2ef-84f8-45c8-856d-4fb154aad0b4" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.6" isBold="false"/>
+        </textElement>
+        <text>Rejected</text>
+      </staticText>
+      <textField isBlankWhenNull="true" evaluationTime="Report">
+        <reportElement x="537" y="87" width="112" height="21" uuid="a1fbef22-6b7d-4f7a-810e-88fe07f03ab0" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="14" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{REJECTED} == null ? 0 : $V{REJECTED}</textFieldExpression>
+      </textField>
+      <rectangle>
+        <reportElement x="665" y="70" width="126" height="41" uuid="20c1c1f2-36df-40f1-b3e2-7c718b529e5b" mode="Opaque" backcolor="#E5EDF7"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="670" y="73" width="116" height="14" uuid="85fd6e19-b7a6-4ddb-a663-3d9e111485ac" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.6" isBold="false"/>
+        </textElement>
+        <text>In Draft</text>
+      </staticText>
+      <textField isBlankWhenNull="true" evaluationTime="Report">
+        <reportElement x="670" y="87" width="112" height="21" uuid="0f5cd0a5-b2e3-4ed3-929d-faa31dd6dd58" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="14" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{IN_DRAFT} == null ? 0 : $V{IN_DRAFT}</textFieldExpression>
+      </textField>
+    </band>
+  </title>
+  <columnHeader>
+    <band height="25" splitType="Stretch">
+      <rectangle>
+        <reportElement x="0" y="0" width="794" height="24" uuid="83d57489-f53e-487a-80a9-8f8626c68607" mode="Opaque" backcolor="#DCE8F4"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="2" y="2" width="106" height="19" uuid="b4f61f14-36d4-41a0-b64a-f649d207e2cc"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.4" isBold="true"/>
+        </textElement>
+        <text>Audit Date</text>
+      </staticText>
+      <staticText>
+        <reportElement x="113" y="2" width="56" height="19" uuid="db8e1e20-1fbf-4c7f-a01f-9d1cd4079fe5"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.4" isBold="true"/>
+        </textElement>
+        <text>Image ID</text>
+      </staticText>
+      <staticText>
+        <reportElement x="174" y="2" width="41" height="19" uuid="b40f2851-99d8-47fc-9b4a-2484f8cc4cc4"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.4" isBold="true"/>
+        </textElement>
+        <text>Ver ID</text>
+      </staticText>
+      <staticText>
+        <reportElement x="220" y="2" width="87" height="19" uuid="c67922f7-440b-4544-b3c3-59213081b789"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.4" isBold="true"/>
+        </textElement>
+        <text>Collection</text>
+      </staticText>
+      <staticText>
+        <reportElement x="312" y="2" width="71" height="19" uuid="aa7e0d66-b291-4cbf-963e-adeee3a97f3c"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.4" isBold="true"/>
+        </textElement>
+        <text>Reference</text>
+      </staticText>
+      <staticText>
+        <reportElement x="388" y="2" width="156" height="19" uuid="dbb03adc-07c6-44c0-bc01-d801f6faae54"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.4" isBold="true"/>
+        </textElement>
+        <text>Document Title</text>
+      </staticText>
+      <staticText>
+        <reportElement x="549" y="2" width="71" height="19" uuid="e33be0cc-6f83-4bae-b6bb-5b0f8fde272e"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.4" isBold="true"/>
+        </textElement>
+        <text>Status</text>
+      </staticText>
+      <staticText>
+        <reportElement x="625" y="2" width="82" height="19" uuid="a79ea76c-c5b9-423f-b345-016b47adf045"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.4" isBold="true"/>
+        </textElement>
+        <text>Created By</text>
+      </staticText>
+      <staticText>
+        <reportElement x="712" y="2" width="80" height="19" uuid="4931990c-78a4-40f6-970e-9347966781dd"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.4" isBold="true"/>
+        </textElement>
+        <text>Approved By</text>
+      </staticText>
+    </band>
+  </columnHeader>
+  <detail>
+    <band height="37" splitType="Stretch">
+      <textField isBlankWhenNull="true" pattern="yyyy-MM-dd HH:mm">
+        <reportElement x="2" y="1" width="106" height="17" uuid="14d7dea0-06a6-4314-a1da-e85033c8a1f8"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.1" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{audit_date}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="113" y="1" width="56" height="17" uuid="35220eb7-26fd-45ae-8a88-1cdb02747eb4"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.1" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{image_id}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="174" y="1" width="41" height="17" uuid="d0f85e5b-775d-4f41-b63a-bdafaa41eb57"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.1" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{version}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="220" y="1" width="87" height="17" uuid="78fa4da8-a13a-4bc0-aa24-740399737523"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.1" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{collection_name}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="312" y="1" width="71" height="17" uuid="ba943836-3193-40c6-8c13-1e0570c7f549"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.1" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{reference_code}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="388" y="1" width="156" height="17" uuid="595cbe85-dc21-4abb-b2f9-c3be0fad8e94"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.1" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{title}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="549" y="1" width="71" height="17" uuid="8edb2895-5872-4055-acb9-5848bade6428"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.1" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{approval_status}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="625" y="1" width="82" height="17" uuid="9c6f0911-9efa-4410-bdd3-d628153d3a82"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.1" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{created_by}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="712" y="1" width="80" height="17" uuid="4a3b1f72-a31e-41d4-972b-919054033201"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.1" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{approved_by}</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="2" y="20" width="67" height="13" uuid="e8db9fb9-3d34-4369-9ba3-8bfc3ebc012a" forecolor="#64748B"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <text>Document ID:</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="69" y="20" width="52" height="13" uuid="a25d7a82-faa2-4a98-9cbb-a79a87be27e7"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{document_id}</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="130" y="20" width="30" height="13" uuid="dcbaa4d5-d7ad-43c7-9196-e30ee36c63e9" forecolor="#64748B"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <text>Type:</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="160" y="20" width="122" height="13" uuid="66c88cf0-f8c6-4c48-81ab-2b49864c4934"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{document_type}</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="295" y="20" width="63" height="13" uuid="1e3555ef-8de6-41ec-a5b1-ebe3314c6146" forecolor="#64748B"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <text>Updated by:</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="358" y="20" width="100" height="13" uuid="2f3fefb3-a2f1-467f-ade5-19d510a04f36"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{updated_by}</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="469" y="20" width="110" height="13" uuid="cad8d258-4cd0-4ea6-8e8f-b8c2dea6b5e9" forecolor="#64748B"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <text>Snapshot archived:</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="579" y="20" width="30" height="13" uuid="66778d51-1a92-4893-8bd8-6f25ee473fc2"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <textFieldExpression>Boolean.TRUE.equals($F{snapshot_archived}) ? "Yes" : "No"</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="624" y="20" width="95" height="13" uuid="278f3b77-3ff8-4254-9eef-f59a1ce7df6f" forecolor="#64748B"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <text>Current archived:</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="719" y="20" width="39" height="13" uuid="100e796a-03f9-4c55-9374-1a5711ff3ec2"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <textFieldExpression>Boolean.TRUE.equals($F{current_archived}) ? "Yes" : "No"</textFieldExpression>
+      </textField>
+    </band>
+  </detail>
+  <columnFooter>
+    <band height="19">
+      <rectangle>
+        <reportElement x="0" y="0" width="794" height="1" uuid="0d2a90ca-62e0-4ca2-86fa-ead4c7da54ec" mode="Opaque" backcolor="#A3B6CC"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="0" y="2" width="679" height="15" uuid="bf574cde-06c1-4c89-b85b-98ac4e8fbf97"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.6" isBold="false"/>
+        </textElement>
+        <text>Internal use | Document access follows current authorization | Snapshot status is historical</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="688" y="2" width="103" height="15" uuid="8cac28ba-0d1a-4eb0-b38a-86065d6ec8c3"/>
+        <textElement textAlignment="Right" verticalAlignment="Middle">
+          <font size="7.6" isBold="false"/>
+        </textElement>
+        <textFieldExpression>"Page " + $V{PAGE_NUMBER}</textFieldExpression>
+      </textField>
+    </band>
+  </columnFooter>
+  <summary>
+    <band height="27">
+      <rectangle>
+        <reportElement x="0" y="0" width="794" height="2" uuid="1dcfdb99-ec9c-4773-82e1-bd039315b299" mode="Opaque" backcolor="#17365D"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="0" y="6" width="160" height="18" uuid="ff04b12e-7055-481f-b577-456a9411cf18"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="10" isBold="true"/>
+        </textElement>
+        <text>Total audit snapshots:</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="164" y="6" width="100" height="18" uuid="b8cfc518-dfed-4f17-9cff-be2a2521d28d"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="11" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{TOTAL_SNAPSHOTS} == null ? 0 : $V{TOTAL_SNAPSHOTS}</textFieldExpression>
+      </textField>
+    </band>
+  </summary>
+</jasperReport>

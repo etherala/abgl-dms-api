@@ -1,0 +1,513 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Created with Jaspersoft Studio version 6.21.5.final using JasperReports Library version 6.21.5-74d586df47b25dbd05bd0957999819196e59934a  -->
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd" name="RPT07_System_Integration_Exceptions_v1_1" pageWidth="842" pageHeight="595" orientation="Landscape" whenNoDataType="AllSectionsNoDetail" columnWidth="794" leftMargin="24" rightMargin="24" topMargin="18" bottomMargin="18" uuid="f7b40f87-af48-451f-a554-8c3c7416b3a1">
+	<property name="com.jaspersoft.studio.data.defaultdataadapter" value="AlphaDocs_PostgreSQL"/>
+	<parameter name="P_INTERFACE" class="java.lang.String"/>
+	<parameter name="P_BATCH_ID" class="java.lang.String"/>
+	<parameter name="P_ONLY_EXCEPTIONS" class="java.lang.Boolean">
+		<defaultValueExpression><![CDATA[java.lang.Boolean.FALSE]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_STALE_HOURS" class="java.lang.Integer">
+		<defaultValueExpression><![CDATA[24]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_AS_OF_DATETIME" class="java.sql.Timestamp">
+		<defaultValueExpression><![CDATA[new java.sql.Timestamp(System.currentTimeMillis())]]></defaultValueExpression>
+	</parameter>
+	<queryString language="SQL">
+		<![CDATA[WITH c AS (
+ SELECT interface_name, active_side, load_side, batch_id,
+        load_status, validation_status, switch_status,
+        load_start_datetime, load_end_datetime,
+        source_record_count, loaded_record_count, rejected_record_count,
+        last_successful_switch_datetime, error_message, updated_datetime,
+        CASE WHEN LOWER(COALESCE(load_status,'')) IN ('loading','processing','running','in progress','in_progress')
+                  AND load_end_datetime IS NULL
+                  AND load_start_datetime < CAST($P{P_AS_OF_DATETIME} AS TIMESTAMP WITH TIME ZONE)
+                      - (COALESCE(CAST($P{P_STALE_HOURS} AS INTEGER),24) * INTERVAL '1 hour')
+             THEN TRUE ELSE FALSE END AS stale_processing,
+        CASE WHEN load_start_datetime IS NOT NULL AND updated_datetime IS NOT NULL
+                  AND updated_datetime < load_start_datetime THEN TRUE ELSE FALSE END AS timestamp_inconsistent,
+        CASE WHEN LOWER(COALESCE(load_status,'')) IN ('completed','complete','success','successful','loaded')
+                  AND load_end_datetime IS NULL THEN TRUE ELSE FALSE END AS missing_completion,
+        CASE WHEN LOWER(COALESCE(load_status,'')) IN ('failed','error','rejected')
+                  OR LOWER(COALESCE(validation_status,'')) IN ('failed','error','rejected')
+                  OR LOWER(COALESCE(switch_status,'')) IN ('failed','error','rejected')
+             THEN TRUE ELSE FALSE END AS failed_stage,
+        COALESCE(source_record_count,0) - COALESCE(loaded_record_count,0) - COALESCE(rejected_record_count,0) AS reconciliation_difference,
+        CASE WHEN load_start_datetime IS NOT NULL
+                  THEN CAST(EXTRACT(EPOCH FROM (COALESCE(load_end_datetime, CAST($P{P_AS_OF_DATETIME} AS TIMESTAMP WITH TIME ZONE)) - load_start_datetime)) / 3600.0 AS NUMERIC(12,1))
+                  ELSE NULL END AS elapsed_hours
+ FROM dms.interface_load_control
+), flagged AS (
+ SELECT c.*,
+        CONCAT_WS('; ',
+          CASE WHEN failed_stage THEN 'Failed stage' END,
+          CASE WHEN COALESCE(rejected_record_count,0)>0 THEN 'Rejected records' END,
+          CASE WHEN NULLIF(BTRIM(error_message),'') IS NOT NULL THEN 'Error message' END,
+          CASE WHEN stale_processing THEN 'Stale processing' END,
+          CASE WHEN timestamp_inconsistent THEN 'Timestamp inconsistency' END,
+          CASE WHEN missing_completion THEN 'Missing completion time' END
+        ) AS exception_details,
+        CASE
+          WHEN failed_stage THEN 'Failed'
+          WHEN stale_processing THEN 'Stale processing'
+          WHEN LOWER(COALESCE(load_status,'')) IN ('loading','processing','running','in progress','in_progress') THEN 'Processing'
+          WHEN LOWER(COALESCE(load_status,'')) IN ('completed','complete','success','successful','loaded')
+               AND LOWER(COALESCE(validation_status,'')) IN ('passed','validated','success','successful','complete','completed')
+               AND LOWER(COALESCE(switch_status,'')) IN ('switched','success','successful','complete','completed') THEN 'Completed'
+          ELSE 'Pending / Check' END AS processing_status
+ FROM c
+)
+SELECT interface_name, active_side, load_side, batch_id, load_status,
+       validation_status, switch_status, load_start_datetime, load_end_datetime,
+       source_record_count, loaded_record_count, rejected_record_count,
+       last_successful_switch_datetime, error_message, updated_datetime,
+       stale_processing, timestamp_inconsistent, missing_completion, failed_stage,
+       reconciliation_difference, elapsed_hours, processing_status, exception_details,
+       CASE WHEN exception_details <> '' THEN 'Exception' ELSE 'No recorded exception' END AS exception_class
+FROM flagged
+WHERE (NULLIF(CAST($P{P_INTERFACE} AS VARCHAR),'') IS NULL
+       OR interface_name = CAST($P{P_INTERFACE} AS VARCHAR))
+  AND (NULLIF(CAST($P{P_BATCH_ID} AS VARCHAR),'') IS NULL
+       OR batch_id = CAST($P{P_BATCH_ID} AS VARCHAR))
+  AND (COALESCE($P{P_ONLY_EXCEPTIONS},FALSE) = FALSE OR exception_details <> '')
+ORDER BY CASE WHEN exception_details <> '' THEN 0 ELSE 1 END,
+         updated_datetime DESC NULLS LAST, interface_name]]>
+	</queryString>
+	<field name="interface_name" class="java.lang.String"/>
+	<field name="active_side" class="java.lang.String"/>
+	<field name="load_side" class="java.lang.String"/>
+	<field name="batch_id" class="java.lang.String"/>
+	<field name="load_status" class="java.lang.String"/>
+	<field name="validation_status" class="java.lang.String"/>
+	<field name="switch_status" class="java.lang.String"/>
+	<field name="load_start_datetime" class="java.sql.Timestamp"/>
+	<field name="load_end_datetime" class="java.sql.Timestamp"/>
+	<field name="source_record_count" class="java.lang.Long"/>
+	<field name="loaded_record_count" class="java.lang.Long"/>
+	<field name="rejected_record_count" class="java.lang.Long"/>
+	<field name="last_successful_switch_datetime" class="java.sql.Timestamp"/>
+	<field name="error_message" class="java.lang.String"/>
+	<field name="updated_datetime" class="java.sql.Timestamp"/>
+	<field name="exception_class" class="java.lang.String"/>
+	<field name="stale_processing" class="java.lang.Boolean"/>
+	<field name="timestamp_inconsistent" class="java.lang.Boolean"/>
+	<field name="missing_completion" class="java.lang.Boolean"/>
+	<field name="failed_stage" class="java.lang.Boolean"/>
+	<field name="reconciliation_difference" class="java.lang.Long"/>
+	<field name="elapsed_hours" class="java.math.BigDecimal"/>
+	<field name="processing_status" class="java.lang.String"/>
+	<field name="exception_details" class="java.lang.String"/>
+	<variable name="TOTAL_ROWS" class="java.lang.Integer" calculation="Count">
+		<variableExpression><![CDATA[$F{interface_name}]]></variableExpression>
+	</variable>
+	<variable name="EXCEPTIONS" class="java.lang.Integer" calculation="Sum">
+		<variableExpression><![CDATA["Exception".equals($F{exception_class}) ? 1 : 0]]></variableExpression>
+	</variable>
+	<variable name="TOTAL_REJECTED" class="java.lang.Long" calculation="Sum">
+		<variableExpression><![CDATA[$F{rejected_record_count} == null ? 0L : $F{rejected_record_count}]]></variableExpression>
+	</variable>
+	<title>
+		<band height="88">
+			<rectangle>
+				<reportElement mode="Opaque" x="0" y="0" width="794" height="48" backcolor="#17365D" uuid="afb538f3-d29d-4ec9-853e-d36a2cd5169d"/>
+			</rectangle>
+			<staticText>
+				<reportElement x="12" y="4" width="620" height="26" forecolor="#FFFFFF" uuid="2f7f9df3-8ad6-4fad-ad11-c4315eb44ba3"/>
+				<textElement verticalAlignment="Middle">
+					<font size="16" isBold="true"/>
+				</textElement>
+				<text><![CDATA[AlphaDocs | System & Integration Exceptions]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="12" y="30" width="620" height="15" forecolor="#FFFFFF" uuid="cc62f9ad-6a20-418c-970d-332bd2c49a53"/>
+				<textElement verticalAlignment="Middle">
+					<font size="9" isBold="false"/>
+				</textElement>
+				<text><![CDATA[RPT-07 | Current interface load-control snapshot, enhanced checks]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="655" y="3" width="125" height="14" forecolor="#FFFFFF" uuid="c979ac58-febe-423f-a7ac-28c70d7e581a"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Generated on]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="656" y="19" width="126" height="15" forecolor="#FFFFFF" uuid="de19560c-4d10-4c4d-ad29-0835eb6815cf"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date())]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="0" y="52" width="590" height="16" uuid="5c3cd964-4ba8-4fa3-a608-5f5b5186d687"/>
+				<textElement verticalAlignment="Middle">
+					<font size="9" isBold="false"/>
+				</textElement>
+				<text><![CDATA[One row per interface. This is not a historical batch ledger.]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="0" y="69" width="750" height="16" uuid="571ae662-a2e0-453d-97cb-0b678e43c247"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Checks: failures, rejects, errors, stale processing, missing completion, timestamp order.]]></text>
+			</staticText>
+		</band>
+	</title>
+	<columnHeader>
+		<band height="26">
+			<rectangle>
+				<reportElement mode="Opaque" x="0" y="0" width="794" height="25" backcolor="#DCE8F4" uuid="5e78ed69-a5c9-44b7-b7a8-53d8fd498bcb"/>
+			</rectangle>
+			<staticText>
+				<reportElement x="2" y="2" width="121" height="20" uuid="8034d72f-d601-417c-aa5b-f900bf5b8e97"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.5" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Interface]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="128" y="2" width="108" height="20" uuid="014cc740-11cf-4ae0-8853-547e8d163f4b"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.5" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Batch ID]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="241" y="2" width="39" height="20" uuid="2d6a66ca-f2c9-4be9-8de8-75034bf9c82c"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.5" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Active]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="285" y="2" width="53" height="20" uuid="9557dd6f-594e-4f9f-8049-d7dc9fea191d"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.5" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Load Side]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="343" y="2" width="78" height="20" uuid="9d228a3b-16de-4c17-ac8f-78a9a63582e1"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.5" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Load Status]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="426" y="2" width="87" height="20" uuid="6d98ebcf-f556-41f0-9ffc-3ff9ccc33a42"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.5" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Validation]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="518" y="2" width="73" height="20" uuid="d01b0c21-7670-4b3d-b7d1-319329edfd20"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.5" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Switch]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="596" y="2" width="61" height="20" uuid="fd80c922-47a2-41de-a54e-fa9216e70c91"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.5" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Rejected]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="662" y="2" width="130" height="20" uuid="60c613d9-31d0-41ed-b63a-b06a1a5a22ae"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.5" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Exception]]></text>
+			</staticText>
+		</band>
+	</columnHeader>
+	<detail>
+		<band height="96" splitType="Stretch">
+			<textField isBlankWhenNull="true">
+				<reportElement x="2" y="1" width="121" height="18" uuid="0ac0e829-cb41-40a9-90e6-0b93838263fb"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.2" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{interface_name}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="128" y="1" width="108" height="18" uuid="afdb3226-4a66-45a1-bd6d-9615b02e251d"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.2" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{batch_id}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="241" y="1" width="39" height="18" uuid="32bd992a-d3b3-48e8-85be-8103d767f116"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.2" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{active_side}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="285" y="1" width="53" height="18" uuid="5f7aea9c-324d-4608-944f-f53d24e2fe5d"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.2" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{load_side}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="343" y="1" width="78" height="18" uuid="c8f18c1a-f4e3-48f8-b6cf-a1c1a4c2dc1d"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.2" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{load_status}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="426" y="1" width="87" height="18" uuid="1564a018-1c70-4058-a72e-9606cd937102"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.2" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{validation_status}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="518" y="1" width="73" height="18" uuid="8c313263-39b6-4590-86a5-dbcbbe112adc"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.2" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{switch_status}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="596" y="1" width="61" height="18" uuid="b5f0af4a-469f-4ddd-b93f-283b147bcea4"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.2" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{rejected_record_count}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="662" y="1" width="130" height="18" uuid="19b44e8d-c503-416c-a664-39c9b7921a56"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.2" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{exception_class}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="2" y="20" width="47" height="15" forecolor="#64748B" uuid="a842e4ea-de6d-420c-8305-8bb870e84f3b"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Source:]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="49" y="20" width="63" height="15" uuid="6eea33dc-9689-4da4-ad22-d1870d73a755"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{source_record_count}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="121" y="20" width="45" height="15" forecolor="#64748B" uuid="d404490c-d53e-48f1-aba7-06189d3d4541"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Loaded:]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="167" y="20" width="61" height="15" uuid="eadbb039-1718-4ba9-b38e-8ca67f6789a9"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{loaded_record_count}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="245" y="20" width="53" height="15" forecolor="#64748B" uuid="3fbf152b-075c-4fca-abb8-d19c25bcb0e7"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Started:]]></text>
+			</staticText>
+			<textField pattern="yyyy-MM-dd HH:mm" isBlankWhenNull="true">
+				<reportElement x="298" y="20" width="171" height="15" uuid="29713f37-1267-4102-951d-ef29808bf112"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{load_start_datetime}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="484" y="20" width="46" height="15" forecolor="#64748B" uuid="92d756ef-b444-4099-925e-c47fd1e184fc"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Ended:]]></text>
+			</staticText>
+			<textField pattern="yyyy-MM-dd HH:mm" isBlankWhenNull="true">
+				<reportElement x="530" y="20" width="171" height="15" uuid="1b5e5e3d-9079-4bcf-b339-340c4551f9e1"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{load_end_datetime}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="2" y="39" width="48" height="16" forecolor="#64748B" uuid="352bb979-f188-4693-819f-fd608e53e891"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Process:]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="50" y="39" width="125" height="16" uuid="9a2e5b26-0408-4805-865c-02b503a7f612"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{processing_status}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="186" y="39" width="61" height="16" forecolor="#64748B" uuid="02c1d232-1732-467d-9f22-eec9be927b19"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Elapsed h:]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="250" y="39" width="75" height="16" uuid="a1f6a2ee-11e7-42ab-a9e5-3def860064d0"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{elapsed_hours}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="341" y="39" width="105" height="16" forecolor="#64748B" uuid="835aefe2-28be-4c84-bb35-2bb14f3ef89d"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Reconcile diff:]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="447" y="39" width="75" height="16" uuid="3ffb28a6-1d66-43b4-8eb0-61663d603f9e"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{reconciliation_difference}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="540" y="39" width="83" height="16" forecolor="#64748B" uuid="c19c62ac-00fd-4cff-a509-d2c11925c8ed"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Last switch:]]></text>
+			</staticText>
+			<textField pattern="yyyy-MM-dd HH:mm" isBlankWhenNull="true">
+				<reportElement x="626" y="39" width="164" height="16" uuid="59daf4de-9f3a-4c3d-a571-03b5bc98f3cd"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{last_successful_switch_datetime}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="2" y="58" width="43" height="16" forecolor="#64748B" uuid="cfcea352-ba29-43fe-b1f4-aa1b81c62724"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Checks:]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="48" y="58" width="742" height="17" uuid="cc681089-2990-4ec4-b0ed-17e6a25ec681"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{exception_details}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="2" y="78" width="43" height="14" forecolor="#64748B" uuid="90c5c959-dbd0-4660-bbb0-475d50f05c0e"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Error:]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="48" y="78" width="742" height="14" uuid="49341cb1-d688-4da9-b877-d94046e07759"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{error_message}]]></textFieldExpression>
+			</textField>
+		</band>
+	</detail>
+	<columnFooter>
+		<band height="18">
+			<rectangle>
+				<reportElement mode="Opaque" x="0" y="0" width="794" height="1" backcolor="#A3B6CC" uuid="1cd66467-ea5e-4955-9ac5-9c2f7130aa4c"/>
+			</rectangle>
+			<staticText>
+				<reportElement x="0" y="2" width="640" height="14" uuid="e9fd868c-b3f7-4e67-8ede-b4276d0f39ce"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.5" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Internal use | Restrict report access to authorized operations administrators]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="704" y="2" width="87" height="14" uuid="6a7b4335-c2a0-47f1-81f7-0bc4649687d5"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.5" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA["Page " + $V{PAGE_NUMBER}]]></textFieldExpression>
+			</textField>
+		</band>
+	</columnFooter>
+	<summary>
+		<band height="39">
+			<rectangle>
+				<reportElement mode="Opaque" x="0" y="0" width="794" height="2" backcolor="#17365D" uuid="b95b3be1-24b6-4cc1-8996-ea49b4da2855"/>
+			</rectangle>
+			<staticText>
+				<reportElement x="2" y="5" width="116" height="15" uuid="765d7fe1-5fae-47cc-91fb-c0623ed3d46b"/>
+				<textElement verticalAlignment="Middle">
+					<font size="9" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Interfaces shown:]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="121" y="5" width="60" height="15" uuid="ea1e46a5-7a22-42d1-9b41-b217d90f4aa0"/>
+				<textElement verticalAlignment="Middle">
+					<font size="10" isBold="true"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$V{TOTAL_ROWS} == null ? 0 : $V{TOTAL_ROWS}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="216" y="5" width="120" height="15" uuid="de5cc260-35e4-4c0f-a137-0320fb25c6e4"/>
+				<textElement verticalAlignment="Middle">
+					<font size="9" isBold="true"/>
+				</textElement>
+				<text><![CDATA[With exceptions:]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="336" y="5" width="60" height="15" uuid="938add6f-c2cf-4fab-8053-4a648c09b109"/>
+				<textElement verticalAlignment="Middle">
+					<font size="10" isBold="true"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$V{EXCEPTIONS} == null ? 0 : $V{EXCEPTIONS}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="430" y="5" width="122" height="15" uuid="2f0aeffe-3ce8-4b0c-aaa4-57cd939c51d7"/>
+				<textElement verticalAlignment="Middle">
+					<font size="9" isBold="true"/>
+				</textElement>
+				<text><![CDATA[Rejected records:]]></text>
+			</staticText>
+			<textField isBlankWhenNull="true">
+				<reportElement x="555" y="5" width="65" height="15" uuid="89340229-7224-4821-9f76-c9d61b192b66"/>
+				<textElement verticalAlignment="Middle">
+					<font size="10" isBold="true"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$V{TOTAL_REJECTED} == null ? 0L : $V{TOTAL_REJECTED}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="2" y="23" width="775" height="13" uuid="e3142689-6b48-475a-b55e-7506457a9eb7"/>
+				<textElement verticalAlignment="Middle">
+					<font size="7.5" isBold="false"/>
+				</textElement>
+				<text><![CDATA[Counts reflect selected interface rows, not distinct historical batches.]]></text>
+			</staticText>
+		</band>
+	</summary>
+</jasperReport>
