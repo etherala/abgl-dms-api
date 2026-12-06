@@ -17,6 +17,7 @@ import java.util.Set;
 public class DocumentTypeService {
 
     private static final String CATEGORY_TYPE = "DOC_CATEGORY";
+    private static final String COLLECTION_TYPE = "DOC_COLLECTION";
     private static final Set<String> STATUSES = Set.of("I", "P", "R", "A");
     private static final Set<String> APPROVAL_TYPES = Set.of("AUTO", "MAKER_CHECKER");
     private static final Set<String> RETENTION_UNITS = Set.of("D", "M", "Y", "P");
@@ -92,6 +93,7 @@ public class DocumentTypeService {
         return maintenanceRepository.updateDraft(id, normalizeAndValidate(input), username, ipAddress);
     }
 
+    @Transactional
     public DocumentTypeMaintenanceRecord submit(long id, String username, String ipAddress) {
         return maintenanceRepository.submit(id, username, ipAddress);
     }
@@ -106,10 +108,12 @@ public class DocumentTypeService {
         return maintenanceRepository.findPending();
     }
 
+    @Transactional
     public DocumentTypeMaintenanceRecord approve(long id, String username, String ipAddress) {
         return maintenanceRepository.approve(id, username, ipAddress);
     }
 
+    @Transactional
     public DocumentTypeMaintenanceRecord reject(
             long id, String username, String reason, String ipAddress) {
         String normalizedReason = clean(reason);
@@ -119,6 +123,7 @@ public class DocumentTypeService {
         return maintenanceRepository.reject(id, username, normalizedReason, ipAddress);
     }
 
+    @Transactional
     public DocumentTypeMaintenanceRecord deleteDraft(long id, String username, String ipAddress) {
         return maintenanceRepository.deleteDraft(id, username, ipAddress);
     }
@@ -146,6 +151,7 @@ public class DocumentTypeService {
             throw new IllegalArgumentException("approvalType must be AUTO or MAKER_CHECKER");
         }
         String retentionUnit = normalizeRetentionUnit(input.retentionPeriodUnit());
+        List<String> collectionIds = normalizeCollectionIds(input.collectionIds());
         boolean expiryTracking = Boolean.TRUE.equals(input.expiryTrackingIndicator());
         boolean expiryMandatory = Boolean.TRUE.equals(input.expiryDateMandatory());
         if (expiryMandatory && !expiryTracking) {
@@ -169,7 +175,34 @@ public class DocumentTypeService {
                 input.escalationDays(),
                 Boolean.TRUE.equals(input.physicalStorageRequired()),
                 clean(input.defaultStorageType()),
-                input.isActive() == null || input.isActive());
+                input.isActive() == null || input.isActive(),
+                collectionIds);
+    }
+
+    private List<String> normalizeCollectionIds(List<String> collectionIds) {
+        if (collectionIds == null) {
+            throw new IllegalArgumentException("collectionIds is required");
+        }
+        if (collectionIds.isEmpty()) {
+            return List.of();
+        }
+        List<MetadataDropListItem> availableCollections =
+                metadataDropListService.getValues(COLLECTION_TYPE);
+        java.util.Map<String, String> canonicalCodes = availableCollections.stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        item -> item.code().toUpperCase(Locale.ROOT),
+                        MetadataDropListItem::code,
+                        (first, ignored) -> first));
+        java.util.Map<String, String> normalized = new java.util.LinkedHashMap<>();
+        for (String collectionId : collectionIds) {
+            String value = required(collectionId, "collectionIds");
+            String canonical = canonicalCodes.get(value.toUpperCase(Locale.ROOT));
+            if (canonical == null) {
+                throw new IllegalArgumentException("Unsupported document collection: " + value);
+            }
+            normalized.putIfAbsent(canonical.toUpperCase(Locale.ROOT), canonical);
+        }
+        return List.copyOf(normalized.values());
     }
 
     private static String normalizeRetentionUnit(String unit) {

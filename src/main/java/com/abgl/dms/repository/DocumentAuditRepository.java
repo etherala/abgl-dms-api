@@ -34,6 +34,7 @@ public class DocumentAuditRepository {
                   ON dtcm.collection_id = udc.collection_id
                 WHERE udc.user_id = du.user_id
                   AND dtcm.document_type = dt.document_type_code
+                  AND dtcm.is_active = TRUE
             )
               AND EXISTS (
                 SELECT 1
