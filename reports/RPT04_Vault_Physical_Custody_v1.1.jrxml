@@ -1,0 +1,586 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="RPT04_Vault_Physical_Custody_v1_1" pageWidth="842" pageHeight="595" orientation="Landscape" columnWidth="794" leftMargin="24" rightMargin="24" topMargin="18" bottomMargin="18" uuid="c4fa46c9-c65b-4ba0-8f12-208f9e0ae73e" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd">
+  <property name="com.jaspersoft.studio.data.defaultdataadapter" value="AlphaDocs_PostgreSQL"/>
+  <parameter name="P_USERNAME" class="java.lang.String"/>
+  <parameter name="P_COLLECTION" class="java.lang.String"/>
+  <parameter name="P_DOC_TYPE" class="java.lang.String"/>
+  <parameter name="P_REFERENCE" class="java.lang.String"/>
+  <parameter name="P_CUSTODY_STATUS" class="java.lang.String"/>
+  <parameter name="P_AS_OF_DATE" class="java.sql.Date">
+    <defaultValueExpression>new java.sql.Date(System.currentTimeMillis())</defaultValueExpression>
+  </parameter>
+  <parameter name="P_INCLUDE_ARCHIVED" class="java.lang.Boolean">
+    <defaultValueExpression>java.lang.Boolean.FALSE</defaultValueExpression>
+  </parameter>
+  <parameter name="P_ONLY_PHYSICAL" class="java.lang.Boolean">
+    <defaultValueExpression>java.lang.Boolean.FALSE</defaultValueExpression>
+  </parameter>
+  <parameter name="P_ONLY_OVERDUE" class="java.lang.Boolean">
+    <defaultValueExpression>java.lang.Boolean.FALSE</defaultValueExpression>
+  </parameter>
+  <queryString language="SQL">WITH authorized AS (
+ SELECT q.document_id, q.image_id, q.version, q.collection_id,
+        q.collection_name, q.document_type_code, q.document_type_name,
+        q.reference_code, q.title, q.physical_storage_required, q.is_archived,
+        c.custody_transaction_id, c.transaction_type, c.storage_type,
+        c.location_code, c.location_name, c.storage_reference,
+        c.transaction_datetime, c.released_to, c.return_due_date,
+        c.returned_date, c.current_custody_status
+ FROM dms.vw_dashboard_authorized_document q
+ LEFT JOIN dms.vw_dashboard_current_custody c
+   ON c.document_id = q.document_id AND c.image_id = q.image_id
+ WHERE LOWER(q.username) = LOWER($P{P_USERNAME})
+   AND (NULLIF(CAST($P{P_COLLECTION} AS VARCHAR), '') IS NULL
+        OR CAST(q.collection_id AS VARCHAR) = CAST($P{P_COLLECTION} AS VARCHAR))
+   AND (NULLIF(CAST($P{P_DOC_TYPE} AS VARCHAR), '') IS NULL
+        OR q.document_type_code = CAST($P{P_DOC_TYPE} AS VARCHAR))
+   AND (NULLIF(CAST($P{P_REFERENCE} AS VARCHAR), '') IS NULL
+        OR q.reference_code = CAST($P{P_REFERENCE} AS VARCHAR))
+   AND (COALESCE($P{P_INCLUDE_ARCHIVED}, FALSE) = TRUE OR q.is_archived = FALSE)
+   AND (COALESCE($P{P_ONLY_PHYSICAL}, FALSE) = FALSE OR q.physical_storage_required = TRUE)
+), classified AS (
+ SELECT a.*,
+   CASE
+     WHEN a.transaction_type = 'Release' AND a.returned_date IS NULL
+       AND a.return_due_date IS NOT NULL
+       AND a.return_due_date &lt; CAST($P{P_AS_OF_DATE} AS DATE)
+       THEN 'Overdue Return'
+     WHEN a.transaction_type = 'Release' AND a.returned_date IS NULL
+       THEN 'Temporarily Released'
+     WHEN a.transaction_type = 'PermanentRelease' THEN 'Permanently Released'
+     WHEN a.transaction_type = 'Return' THEN 'Returned'
+     WHEN a.transaction_type IN ('Lodge','Transfer') AND UPPER(COALESCE(a.storage_type,'')) LIKE '%EXTERNAL%'
+       THEN 'External Storage'
+     WHEN a.transaction_type IN ('Lodge','Transfer') AND UPPER(COALESCE(a.storage_type,'')) LIKE '%VAULT%'
+       THEN 'In Vault'
+     ELSE COALESCE(a.current_custody_status,'Not in Custody')
+   END AS custody_status,
+   CASE WHEN a.transaction_type = 'Release' AND a.returned_date IS NULL
+                  AND a.return_due_date &lt; CAST($P{P_AS_OF_DATE} AS DATE)
+        THEN CAST($P{P_AS_OF_DATE} AS DATE) - a.return_due_date
+        ELSE NULL END AS overdue_days
+ FROM authorized a
+)
+SELECT c.document_id, c.image_id, c.version, c.collection_name,
+       c.document_type_name, c.reference_code, c.title,
+       c.physical_storage_required, c.is_archived,
+       c.custody_transaction_id, c.transaction_type, c.storage_type,
+       c.location_code, c.location_name, c.storage_reference,
+       c.transaction_datetime, c.released_to, c.return_due_date,
+       c.returned_date, c.custody_status, c.overdue_days
+FROM classified c
+WHERE (NULLIF(CAST($P{P_CUSTODY_STATUS} AS VARCHAR), '') IS NULL
+       OR c.custody_status = CAST($P{P_CUSTODY_STATUS} AS VARCHAR))
+  AND (COALESCE($P{P_ONLY_OVERDUE}, FALSE) = FALSE
+       OR c.overdue_days IS NOT NULL)
+ORDER BY CASE c.custody_status
+    WHEN 'Overdue Return' THEN 1 WHEN 'Temporarily Released' THEN 2
+    WHEN 'Permanently Released' THEN 3 WHEN 'External Storage' THEN 4
+    WHEN 'In Vault' THEN 5 WHEN 'Returned' THEN 6 ELSE 7 END,
+ c.collection_name, c.reference_code, c.document_id</queryString>
+  <field name="document_id" class="java.lang.Long"/>
+  <field name="image_id" class="java.lang.Long"/>
+  <field name="version" class="java.lang.Integer"/>
+  <field name="collection_name" class="java.lang.String"/>
+  <field name="document_type_name" class="java.lang.String"/>
+  <field name="reference_code" class="java.lang.String"/>
+  <field name="title" class="java.lang.String"/>
+  <field name="physical_storage_required" class="java.lang.Boolean"/>
+  <field name="is_archived" class="java.lang.Boolean"/>
+  <field name="custody_transaction_id" class="java.lang.Long"/>
+  <field name="transaction_type" class="java.lang.String"/>
+  <field name="storage_type" class="java.lang.String"/>
+  <field name="location_code" class="java.lang.String"/>
+  <field name="location_name" class="java.lang.String"/>
+  <field name="storage_reference" class="java.lang.String"/>
+  <field name="transaction_datetime" class="java.sql.Timestamp"/>
+  <field name="released_to" class="java.lang.String"/>
+  <field name="return_due_date" class="java.sql.Date"/>
+  <field name="returned_date" class="java.sql.Date"/>
+  <field name="custody_status" class="java.lang.String"/>
+  <field name="overdue_days" class="java.lang.Integer"/>
+  <variable name="TOTAL" class="java.lang.Integer" calculation="Count">
+    <variableExpression>$F{image_id}</variableExpression>
+  </variable>
+  <variable name="VAULT" class="java.lang.Integer" calculation="Sum">
+    <variableExpression>"In Vault".equals($F{custody_status}) ? 1 : 0</variableExpression>
+  </variable>
+  <variable name="EXTERNAL" class="java.lang.Integer" calculation="Sum">
+    <variableExpression>"External Storage".equals($F{custody_status}) ? 1 : 0</variableExpression>
+  </variable>
+  <variable name="RELEASED" class="java.lang.Integer" calculation="Sum">
+    <variableExpression>("Temporarily Released".equals($F{custody_status}) || "Permanently Released".equals($F{custody_status}) || "Overdue Return".equals($F{custody_status})) ? 1 : 0</variableExpression>
+  </variable>
+  <variable name="OVERDUE" class="java.lang.Integer" calculation="Sum">
+    <variableExpression>"Overdue Return".equals($F{custody_status}) ? 1 : 0</variableExpression>
+  </variable>
+  <variable name="NOT_CUSTODY" class="java.lang.Integer" calculation="Sum">
+    <variableExpression>"Not in Custody".equals($F{custody_status}) ? 1 : 0</variableExpression>
+  </variable>
+  <variable name="RETURNED" class="java.lang.Integer" calculation="Sum">
+    <variableExpression>"Returned".equals($F{custody_status}) ? 1 : 0</variableExpression>
+  </variable>
+  <title>
+    <band height="125" splitType="Stretch">
+      <rectangle>
+        <reportElement x="0" y="0" width="794" height="49" uuid="1d52deb9-fc23-4b6c-bc02-8d8304d5cf52" mode="Opaque" backcolor="#17365D"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="12" y="3" width="550" height="25" uuid="7b4a18eb-a5dc-42df-a633-9d6636eaa518" forecolor="#FFFFFF"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="17" isBold="true"/>
+        </textElement>
+        <text>AlphaDocs | Vault &amp; Physical Custody</text>
+      </staticText>
+      <staticText>
+        <reportElement x="12" y="28" width="560" height="17" uuid="ee8dd9a0-bff9-4d4b-9e1c-a62e24508979" forecolor="#FFFFFF"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="9" isBold="false"/>
+        </textElement>
+        <text>RPT-04 | Current custody register, location and overdue returns</text>
+      </staticText>
+      <staticText>
+        <reportElement x="652" y="3" width="125" height="17" uuid="71cfa1f0-baec-40b1-a9ec-50abdbd8f85f" forecolor="#FFFFFF"/>
+        <textElement textAlignment="Right" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <text>Generated on</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="617" y="22" width="160" height="17" uuid="c8b183c5-2953-431b-b501-e73d62746343" forecolor="#FFFFFF"/>
+        <textElement textAlignment="Right" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <textFieldExpression>new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date())</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="0" y="52" width="42" height="15" uuid="932fe5be-0788-4edd-9c30-0f85903eafe9"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="9" isBold="true"/>
+        </textElement>
+        <text>User:</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="43" y="52" width="135" height="15" uuid="3d15f9a4-3200-4d5f-88a7-ef362792ed75"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="9" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$P{P_USERNAME}</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="185" y="52" width="45" height="15" uuid="e6e62266-0cdd-4b3a-88a1-3cec9c31dc04"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="9" isBold="true"/>
+        </textElement>
+        <text>As of:</text>
+      </staticText>
+      <textField isBlankWhenNull="true" pattern="yyyy-MM-dd">
+        <reportElement x="228" y="52" width="95" height="15" uuid="86e5c6a3-fdaf-4daf-9484-002b2575c6b8"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="9" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$P{P_AS_OF_DATE}</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="352" y="52" width="435" height="15" uuid="a567d480-0653-4a00-bade-db06ee2171e9"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <text>Current custody snapshot; overdue evaluated as of selected date.</text>
+      </staticText>
+      <rectangle>
+        <reportElement x="2" y="72" width="107" height="50" uuid="0fa3a20a-1189-4fca-909d-164412880597" mode="Opaque" backcolor="#E7EFF8"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="7" y="75" width="99" height="18" uuid="8039c1ad-a6fd-470e-a58c-ef10489db5a4" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <text>Documents</text>
+      </staticText>
+      <textField isBlankWhenNull="true" evaluationTime="Report">
+        <reportElement x="7" y="91" width="99" height="25" uuid="e941e9cd-b35a-481f-b472-191f32ce4d85" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="15" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{TOTAL} == null ? 0 : $V{TOTAL}</textFieldExpression>
+      </textField>
+      <rectangle>
+        <reportElement x="115" y="72" width="107" height="50" uuid="5adbd451-91a2-4cbd-8db4-6eee875858a4" mode="Opaque" backcolor="#E7EFF8"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="120" y="75" width="99" height="18" uuid="8a4bae35-1675-4c96-80aa-dc792125869b" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <text>In Vault</text>
+      </staticText>
+      <textField isBlankWhenNull="true" evaluationTime="Report">
+        <reportElement x="120" y="91" width="99" height="25" uuid="2314f38c-dd2b-4113-a8df-e5d7aee37aef" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="15" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{VAULT} == null ? 0 : $V{VAULT}</textFieldExpression>
+      </textField>
+      <rectangle>
+        <reportElement x="228" y="72" width="107" height="50" uuid="06d94ef2-ba81-4aa8-ba1c-36de5f649991" mode="Opaque" backcolor="#E7EFF8"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="233" y="75" width="99" height="18" uuid="7272fb11-29e3-496a-b78e-479a69a421b7" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <text>External</text>
+      </staticText>
+      <textField isBlankWhenNull="true" evaluationTime="Report">
+        <reportElement x="233" y="91" width="99" height="25" uuid="63a58046-f6d1-4dce-aa42-40362ab5aac7" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="15" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{EXTERNAL} == null ? 0 : $V{EXTERNAL}</textFieldExpression>
+      </textField>
+      <rectangle>
+        <reportElement x="341" y="72" width="107" height="50" uuid="dc6abb02-aa95-4920-b29d-6cee2d8f6b45" mode="Opaque" backcolor="#E7EFF8"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="346" y="75" width="99" height="18" uuid="e1aa085d-20d4-422c-8cb8-5b7933ad5d0a" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <text>Released</text>
+      </staticText>
+      <textField isBlankWhenNull="true" evaluationTime="Report">
+        <reportElement x="346" y="91" width="99" height="25" uuid="8081f3f9-5fe9-4f61-ad67-a4fb121571cb" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="15" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{RELEASED} == null ? 0 : $V{RELEASED}</textFieldExpression>
+      </textField>
+      <rectangle>
+        <reportElement x="454" y="72" width="107" height="50" uuid="759c1b77-08ae-4845-8f6b-773b48eaec8e" mode="Opaque" backcolor="#E7EFF8"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="459" y="75" width="99" height="18" uuid="3511bf2c-d23d-4541-9424-4b7abf3df179" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <text>Overdue</text>
+      </staticText>
+      <textField isBlankWhenNull="true" evaluationTime="Report">
+        <reportElement x="459" y="91" width="99" height="25" uuid="c69fe1a6-ff4d-4f60-8024-04cdfe726a9f" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="15" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{OVERDUE} == null ? 0 : $V{OVERDUE}</textFieldExpression>
+      </textField>
+      <rectangle>
+        <reportElement x="567" y="72" width="107" height="50" uuid="812983b1-99c6-4b34-903d-710d51c38c3a" mode="Opaque" backcolor="#E7EFF8"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="572" y="75" width="99" height="18" uuid="3590caa4-68a7-4904-a4d9-894c3560602c" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <text>Not in custody</text>
+      </staticText>
+      <textField isBlankWhenNull="true" evaluationTime="Report">
+        <reportElement x="572" y="91" width="99" height="25" uuid="f9e8f033-d5d9-4579-88fe-95f4c5c7ec1c" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="15" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{NOT_CUSTODY} == null ? 0 : $V{NOT_CUSTODY}</textFieldExpression>
+      </textField>
+      <rectangle>
+        <reportElement x="680" y="72" width="107" height="50" uuid="22f4ef41-e9e0-40d9-8633-0a641c142e97" mode="Opaque" backcolor="#E7EFF8"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="685" y="75" width="99" height="18" uuid="a5347471-45e8-4f21-98d7-6d16a0d07be0" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <text>Returned</text>
+      </staticText>
+      <textField isBlankWhenNull="true" evaluationTime="Report">
+        <reportElement x="685" y="91" width="99" height="25" uuid="6e5a2609-4c8d-4c48-8859-12134fd3f014" forecolor="#17365D"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="15" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{RETURNED} == null ? 0 : $V{RETURNED}</textFieldExpression>
+      </textField>
+    </band>
+  </title>
+  <columnHeader>
+    <band height="26" splitType="Stretch">
+      <rectangle>
+        <reportElement x="0" y="0" width="794" height="25" uuid="a5364f39-2a06-4d29-b4a3-e404c17d7e2f" mode="Opaque" backcolor="#DCE8F4"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="2" y="2" width="39" height="21" uuid="2ec778db-a65b-41e0-90eb-784ca6ed86de"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.7" isBold="true"/>
+        </textElement>
+        <text>Image</text>
+      </staticText>
+      <staticText>
+        <reportElement x="45" y="2" width="24" height="21" uuid="144df51f-a8c6-4035-bdba-857541adaed4"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.7" isBold="true"/>
+        </textElement>
+        <text>Ver</text>
+      </staticText>
+      <staticText>
+        <reportElement x="73" y="2" width="67" height="21" uuid="cac04c33-fd59-4f25-93ca-4a690dc55356"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.7" isBold="true"/>
+        </textElement>
+        <text>Collection</text>
+      </staticText>
+      <staticText>
+        <reportElement x="144" y="2" width="67" height="21" uuid="a8e78086-97fa-4cea-9403-54a2131bc056"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.7" isBold="true"/>
+        </textElement>
+        <text>Reference</text>
+      </staticText>
+      <staticText>
+        <reportElement x="215" y="2" width="142" height="21" uuid="19909808-9675-425b-b06b-e8819cbc21a7"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.7" isBold="true"/>
+        </textElement>
+        <text>Document Title</text>
+      </staticText>
+      <staticText>
+        <reportElement x="361" y="2" width="108" height="21" uuid="c0a69d4d-d6ff-4de1-b6f4-ebac555a9156"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.7" isBold="true"/>
+        </textElement>
+        <text>Custody Status</text>
+      </staticText>
+      <staticText>
+        <reportElement x="473" y="2" width="131" height="21" uuid="69e5f48e-f4b7-4333-aa62-82279ebdaca9"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.7" isBold="true"/>
+        </textElement>
+        <text>Storage / Location</text>
+      </staticText>
+      <staticText>
+        <reportElement x="608" y="2" width="66" height="21" uuid="a4942bd9-e08c-483a-b8c9-017964a942d3"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.7" isBold="true"/>
+        </textElement>
+        <text>Due</text>
+      </staticText>
+      <staticText>
+        <reportElement x="678" y="2" width="52" height="21" uuid="e5e16fc1-7f60-4332-bab6-8e4e370ef90a"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.7" isBold="true"/>
+        </textElement>
+        <text>Overdue</text>
+      </staticText>
+      <staticText>
+        <reportElement x="734" y="2" width="58" height="21" uuid="bac92b8a-5ff5-4043-86f7-29384687c354"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.7" isBold="true"/>
+        </textElement>
+        <text>Archived</text>
+      </staticText>
+    </band>
+  </columnHeader>
+  <detail>
+    <band height="40" splitType="Stretch">
+      <textField isBlankWhenNull="true">
+        <reportElement x="2" y="1" width="38" height="18" uuid="3fe53cb1-f897-4502-92aa-a92d3e7cfc75"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.2" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{image_id}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="45" y="1" width="23" height="18" uuid="f359f397-d295-4a2c-b3be-6a2e2977ede2"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.2" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{version}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="73" y="1" width="66" height="18" uuid="16f6f06b-1c0c-4eab-9f85-8629da116072"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.2" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{collection_name}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="144" y="1" width="66" height="18" uuid="c5eb2ccb-1680-47cc-a628-587b5e09e675"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.2" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{reference_code}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="215" y="1" width="141" height="18" uuid="35679228-2763-4a75-b014-b0f1761596da"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.2" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{title}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="361" y="1" width="107" height="18" uuid="c5dd1cc8-6be3-4cc0-b473-13d145fb4c1e"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.2" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{custody_status}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="473" y="1" width="130" height="18" uuid="6cfd8081-8a5b-4cb1-80c9-d7ebf5c3dfdd"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.2" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{location_name}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true" pattern="yyyy-MM-dd">
+        <reportElement x="608" y="1" width="65" height="18" uuid="daf54d9b-f33c-4f8d-bf5d-5e127a5fabc8"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.2" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{return_due_date}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="678" y="1" width="51" height="18" uuid="eaed6504-62c4-4f29-84aa-fd140ff77401"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.2" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{overdue_days}</textFieldExpression>
+      </textField>
+      <textField isBlankWhenNull="true">
+        <reportElement x="734" y="1" width="57" height="18" uuid="3c2bcd53-1a92-42d0-a87c-f0d1649cb5f7"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7.2" isBold="false"/>
+        </textElement>
+        <textFieldExpression>Boolean.TRUE.equals($F{is_archived}) ? "Yes" : "No"</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="2" y="20" width="31" height="16" uuid="cb95862c-81d8-4d22-8df2-9d0119c7abbd" forecolor="#66788B"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="true"/>
+        </textElement>
+        <text>Type:</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="35" y="20" width="124" height="16" uuid="32015388-8ad4-462a-ad3f-c67482b276fd"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{document_type_name}</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="164" y="20" width="25" height="16" uuid="1e7f420d-d0ea-4d1c-9b52-6b5ddf7cf6f1" forecolor="#66788B"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="true"/>
+        </textElement>
+        <text>Txn:</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="190" y="20" width="75" height="16" uuid="1894d21f-498a-48f6-a710-76b8e4c71500"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{transaction_type}</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="268" y="20" width="47" height="16" uuid="0adf1d39-600d-4b88-98c8-bcbb9c4e6c45" forecolor="#66788B"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="true"/>
+        </textElement>
+        <text>Txn date:</text>
+      </staticText>
+      <textField isBlankWhenNull="true" pattern="yyyy-MM-dd">
+        <reportElement x="318" y="20" width="104" height="16" uuid="64578e39-8944-4b24-b3ca-31bd066a03cd"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{transaction_datetime}</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="427" y="20" width="61" height="16" uuid="abb3f4e3-8531-4783-86fb-0ae19e1a0f55" forecolor="#66788B"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="true"/>
+        </textElement>
+        <text>Released to:</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="488" y="20" width="106" height="16" uuid="e9b08ead-cf04-4ef3-ae41-9074b1622256"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{released_to}</textFieldExpression>
+      </textField>
+      <staticText>
+        <reportElement x="600" y="20" width="66" height="16" uuid="3851186e-f0fe-409c-bb59-f0c86336d645" forecolor="#66788B"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="true"/>
+        </textElement>
+        <text>Storage ref:</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="665" y="20" width="126" height="16" uuid="8a857eef-636d-4e11-aced-7a5182fb5e03"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="7" isBold="false"/>
+        </textElement>
+        <textFieldExpression>$F{storage_reference}</textFieldExpression>
+      </textField>
+    </band>
+  </detail>
+  <columnFooter>
+    <band height="20">
+      <rectangle>
+        <reportElement x="0" y="0" width="794" height="1" uuid="f2bd806e-91c1-4f23-b9d4-fd421ae2360d" mode="Opaque" backcolor="#B9C9D8"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="0" y="2" width="620" height="16" uuid="68789dc0-16df-47dc-8947-c0501ce87c84"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <text>Internal use | Authorized documents only | Latest custody transaction per document</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="670" y="2" width="124" height="16" uuid="96a719ce-f001-4906-9ca1-7da602d869f2"/>
+        <textElement textAlignment="Right" verticalAlignment="Middle">
+          <font size="8" isBold="false"/>
+        </textElement>
+        <textFieldExpression>"Page " + $V{PAGE_NUMBER}</textFieldExpression>
+      </textField>
+    </band>
+  </columnFooter>
+  <summary>
+    <band height="28">
+      <rectangle>
+        <reportElement x="0" y="0" width="794" height="2" uuid="2bd0973b-9486-4ae3-a413-21d12679f469" mode="Opaque" backcolor="#17365D"/>
+        <graphicElement/>
+      </rectangle>
+      <staticText>
+        <reportElement x="0" y="5" width="170" height="19" uuid="9a43362e-7a96-4465-b7f8-070536fdcd01"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="10" isBold="true"/>
+        </textElement>
+        <text>Total listed documents:</text>
+      </staticText>
+      <textField isBlankWhenNull="true">
+        <reportElement x="171" y="5" width="80" height="19" uuid="7eb56510-e041-474e-b5d1-4c0eac9dba9f"/>
+        <textElement textAlignment="Left" verticalAlignment="Middle">
+          <font size="11" isBold="true"/>
+        </textElement>
+        <textFieldExpression>$V{TOTAL} == null ? 0 : $V{TOTAL}</textFieldExpression>
+      </textField>
+    </band>
+  </summary>
+</jasperReport>
