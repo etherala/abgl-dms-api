@@ -10,148 +10,88 @@ import java.util.Map;
 @Repository
 public class DashboardRepository {
 
-    private static final String CENTER_ASSIGNMENT_FILTER = """
-            EXISTS (
-                SELECT 1
-                FROM dms.app_user_admin_center_mst ac
-                JOIN dms.app_metadata_droplist amd
-                  ON amd.md_code = ac.admin_center_id
-                 AND amd.md_type = 'ADMIN_CENTERS'
-                 AND amd.is_active = TRUE
-                 AND amd.status = 'A'
-                WHERE LOWER(ac.user_id) = LOWER(?)
-                  AND ac.is_active = TRUE
-                  AND ac.admin_center_id = v.admin_center_id
-                  AND (? = 'ALL' OR ac.admin_center_id = ?)
-            )
-            """;
-
-    private static final String AND_CENTER_ASSIGNMENT_FILTER = " AND " + CENTER_ASSIGNMENT_FILTER.trim();
-
-    private static final String KPI_FILTER = """
-            WHERE v.user_id = ?
-            """ + AND_CENTER_ASSIGNMENT_FILTER;
-
     private static final String FIND_ADMIN_CENTERS = """
-            SELECT DISTINCT amd.md_code AS admin_code, amd.md_desc AS admin_name
-            FROM dms.app_user_admin_center_mst ac
-            JOIN dms.app_metadata_droplist amd
-              ON ac.admin_center_id = amd.md_code
-            WHERE LOWER(ac.user_id) = LOWER(?)
-              AND ac.is_active = TRUE
-              AND amd.md_type = 'ADMIN_CENTERS'
-              AND amd.is_active = TRUE
-              AND amd.status = 'A'
-            ORDER BY amd.md_desc
+            SELECT user_id,
+                   branch_code,
+                   branch_code AS admin_code,
+                   branch_name,
+                   branch_name AS admin_name,
+                   branch_type,
+                   display_order,
+                   is_default
+            FROM dms.vw_dashboard_user_branches
+            WHERE LOWER(user_id) = LOWER(?)
+            ORDER BY display_order, branch_code
             """;
 
     private static final String COUNT_PHYSICAL_STORAGE_DOCUMENTS = """
             SELECT COUNT(DISTINCT v.document_id)
-            FROM dms.vw_dashboard_authorized_document_v2 v
+            FROM dms.vw_dashboard_authorized_document v
             WHERE v.user_id = ?
               AND v.is_archived = FALSE
               AND v.physical_storage_required = TRUE
-            """ + AND_CENTER_ASSIGNMENT_FILTER;
+              AND v.branch_code = ?
+            """;
 
     private static final String FIND_KPIS = """
-            SELECT COALESCE(SUM(v.total_documents), 0) AS total_documents,
-                   COALESCE(SUM(v.approved_documents), 0) AS approved_documents,
-                   COALESCE(SUM(v.pending_approvals), 0) AS pending_approvals,
-                   COALESCE(SUM(v.expiring_30_days), 0) AS expiring_30_days,
-                   COALESCE(SUM(v.expired_documents), 0) AS expired_documents
-            FROM dms.vw_ui_dashboard_kpis_v2 v
-            """ + KPI_FILTER;
+            SELECT v.user_id, v.branch_code, v.branch_name, v.total_documents,
+                   v.approved_documents, v.pending_approvals, v.expiring_30_days,
+                   v.expired_documents, v.due_soon_90_days
+            FROM dms.vw_ui_dashboard_kpis v
+            WHERE v.user_id = ?
+              AND v.branch_code = ?
+            """;
 
     private static final String FIND_DOCUMENTS_BY_TYPE = """
-            WITH grouped AS (
-                SELECT v.document_type_code,
-                       v.document_type_name,
-                       SUM(v.document_count)::bigint AS document_count
-                FROM dms.vw_ui_dashboard_documents_by_type_v2 v
-                WHERE v.user_id = ?
-                """ + AND_CENTER_ASSIGNMENT_FILTER + """
-                GROUP BY v.document_type_code, v.document_type_name
-            )
-            SELECT document_type_code,
-                   document_type_name,
-                   document_count,
-                   SUM(document_count) OVER () AS total_documents,
-                   CASE WHEN SUM(document_count) OVER () = 0 THEN 0
-                        ELSE ROUND(document_count * 100.0 / SUM(document_count) OVER (), 1)
-                   END AS document_percentage
-            FROM grouped
+            SELECT v.user_id, v.branch_code, v.branch_name,
+                   v.document_type_code, v.document_type_name,
+                   v.document_count, v.total_documents, v.document_percentage
+            FROM dms.vw_ui_dashboard_documents_by_type v
+            WHERE v.user_id = ?
+              AND v.branch_code = ?
             ORDER BY document_count DESC, document_type_code
             """;
 
     private static final String FIND_APPROVAL_STATUS = """
-            WITH grouped AS (
-                SELECT v.approval_status,
-                       v.approval_status_name,
-                       SUM(v.document_count)::bigint AS document_count
-                FROM dms.vw_ui_dashboard_approval_status_v2 v
-                WHERE v.user_id = ?
-                """ + AND_CENTER_ASSIGNMENT_FILTER + """
-                GROUP BY v.approval_status, v.approval_status_name
-            )
-            SELECT approval_status,
-                   approval_status_name,
-                   document_count,
-                   SUM(document_count) OVER () AS total_documents,
-                   CASE WHEN SUM(document_count) OVER () = 0 THEN 0
-                        ELSE ROUND(document_count * 100.0 / SUM(document_count) OVER (), 1)
-                   END AS document_percentage
-            FROM grouped
+            SELECT v.user_id, v.branch_code, v.branch_name,
+                   v.approval_status, v.approval_status_name,
+                   v.document_count, v.total_documents, v.document_percentage
+            FROM dms.vw_ui_dashboard_approval_status v
+            WHERE v.user_id = ?
+              AND v.branch_code = ?
             ORDER BY approval_status
             """;
 
     private static final String FIND_EXPIRY_STATUS = """
-            WITH grouped AS (
-                SELECT v.expiry_status,
-                       v.expiry_status_name,
-                       MIN(v.display_order) AS display_order,
-                       MIN(v.color_code) AS color_code,
-                       SUM(v.document_count)::bigint AS document_count
-                FROM dms.vw_ui_dashboard_expiry_status_v2 v
-                WHERE v.user_id = ?
-                """ + AND_CENTER_ASSIGNMENT_FILTER + """
-                GROUP BY v.expiry_status, v.expiry_status_name
-            )
-            SELECT expiry_status,
-                   expiry_status_name,
-                   display_order,
-                   color_code,
-                   document_count,
-                   SUM(document_count) OVER () AS total_documents,
-                   CASE WHEN SUM(document_count) OVER () = 0 THEN 0
-                        ELSE ROUND(document_count * 100.0 / SUM(document_count) OVER (), 1)
-                   END AS document_percentage
-            FROM grouped
+            SELECT v.user_id, v.branch_code, v.branch_name,
+                   v.expiry_status, v.expiry_status_name, v.display_order,
+                   v.color_code, v.document_count, v.total_documents,
+                   v.document_percentage
+            FROM dms.vw_ui_dashboard_expiry_status v
+            WHERE v.user_id = ?
+              AND v.branch_code = ?
             ORDER BY display_order
             """;
 
     private static final String FIND_RECENT_DOCUMENTS = """
-            WITH deduplicated AS (
-                SELECT DISTINCT ON (v.document_id)
-                       v.document_id, v.image_id, v.reference_code, v.entity_name,
-                       v.collection_name, v.document_type_code, v.document_type_name,
-                       v.title, v.approval_status, v.approval_status_name, v."version",
-                       v.document_date, v.expiry_date, v.collection_id,
-                       v.doc_actual_file_name, v.doc_extension, v.doc_size,
-                       v.created_by, v.created_datetime, v.updated_by, v.updated_datetime,
-                       v.document_rank
-                FROM dms.vw_ui_dashboard_recent_documents_v2 v
-                WHERE v.user_id = ?
-                """ + AND_CENTER_ASSIGNMENT_FILTER + """
-                ORDER BY v.document_id, v.created_datetime DESC, v.document_rank
-            )
-            SELECT *
-            FROM deduplicated
-            ORDER BY created_datetime DESC, document_id DESC
+            SELECT v.user_id, v.branch_code, v.branch_name,
+                   v.document_id, v.image_id, v.reference_code, v.entity_name,
+                   v.entity_type, v.parent_code, v.collection_id, v.collection_name,
+                   v.document_type_code, v.document_type_name, v.title,
+                   v.document_date, v.expiry_date, v.approval_status, v."version",
+                   v.doc_actual_file_name, v.doc_extension, v.doc_size,
+                   v.created_by, v.created_datetime, v.updated_by, v.updated_datetime,
+                   v.document_rank, v.approval_status_name
+            FROM dms.vw_ui_dashboard_recent_documents v
+            WHERE v.user_id = ?
+              AND v.branch_code = ?
+            ORDER BY v.document_rank
             LIMIT 10
             """;
 
     private static final String FIND_UPCOMING_EXPIRY = """
-            SELECT v.document_id, v.image_id, v.reference_code, v.entity_code, v.entity_name,
+            SELECT v.user_id, v.branch_code, v.branch_name,
+                   v.document_id, v.image_id, v.reference_code, v.entity_code, v.entity_name,
                    v.collection_id, v.collection_name, v.document_type_code,
                    v.document_type_name, v.document_category_code, v.document_category,
                    v.title, v.document_date, v.expiry_date, v.days_remaining,
@@ -159,23 +99,19 @@ public class DashboardRepository {
                    v.approval_status, v."version", v.created_by, v.created_datetime,
                    v.approved_by, v.approved_datetime, v.expiry_status,
                    v.expiry_status_name, v.color_code, v.expiry_rank
-            FROM dms.vw_ui_dashboard_upcoming_expiry_30d_v2 v
+            FROM dms.vw_ui_dashboard_upcoming_expiry v
             WHERE v.user_id = ?
-            """ + AND_CENTER_ASSIGNMENT_FILTER + """
+              AND v.branch_code = ?
             ORDER BY v.expiry_date, v.expiry_rank
             """;
 
     private static final String FIND_MY_TASKS = """
-            SELECT v.task_type,
-                   v.task_name,
-                   v.menu_code,
-                   MIN(v.display_order) AS display_order,
-                   MIN(v.color_code) AS color_code,
-                   SUM(v.task_count)::bigint AS task_count
-            FROM dms.vw_ui_dashboard_my_tasks_v2 v
+            SELECT v.user_id, v.branch_code, v.branch_name,
+                   v.task_type, v.task_name, v.menu_code,
+                   v.display_order, v.color_code, v.task_count
+            FROM dms.vw_ui_dashboard_my_tasks v
             WHERE v.user_id = ?
-            """ + AND_CENTER_ASSIGNMENT_FILTER + """
-            GROUP BY v.task_type, v.task_name, v.menu_code
+              AND v.branch_code = ?
             ORDER BY display_order
             """;
 
@@ -186,9 +122,9 @@ public class DashboardRepository {
                        v.activity_description, v.document_id, v.image_id, v.reference_code,
                        v.entity_name, v.document_type_code, v.document_type_name, v.title,
                        v.performed_by, v.performed_datetime, v.color_code, v.activity_rank
-                FROM dms.vw_ui_dashboard_recent_activity_v2 v
+                FROM dms.vw_ui_dashboard_recent_activity v
                 WHERE v.user_id = ?
-                """ + AND_CENTER_ASSIGNMENT_FILTER + """
+                  AND v.branch_code = ?
                 ORDER BY v.activity_id, v.performed_datetime DESC, v.activity_rank
             )
             SELECT *
@@ -199,14 +135,16 @@ public class DashboardRepository {
 
     private static final String FIND_REFRESH_INFO = """
             SELECT MAX(v.dashboard_as_of) AS dashboard_as_of,
-                   MAX(v.last_document_activity) AS last_document_activity,
-                   MAX(v.last_document_upload) AS last_document_upload,
-                   MAX(v.last_document_update) AS last_document_update,
-                   MAX(v.last_document_approval) AS last_document_approval,
+                   MAX(v.last_activity_datetime) AS last_document_activity,
+                   MAX(v.last_document_change) AS last_document_upload,
+                   MAX(v.last_document_updated) AS last_document_update,
+                   MAX(v.last_document_approved) AS last_document_approval,
                    MAX(v.last_document_change) AS last_document_change,
                    MAX(v.last_bank_data_refresh) AS last_bank_data_refresh
-            FROM dms.vw_ui_dashboard_refresh_info_v2 v
-            """ + KPI_FILTER;
+            FROM dms.vw_ui_dashboard_refresh_info v
+            WHERE v.user_id = ?
+              AND v.branch_code = ?
+            """;
 
     private static final String FIND_MENU_PERMISSIONS = """
             SELECT DISTINCT v.user_id, v.menu_code, v.menu_name
@@ -239,63 +177,55 @@ public class DashboardRepository {
         Boolean assigned = jdbcTemplate.queryForObject("""
                 SELECT EXISTS (
                     SELECT 1
-                    FROM dms.app_user_admin_center_mst ac
-                    JOIN dms.app_metadata_droplist amd
-                      ON amd.md_code = ac.admin_center_id
-                     AND amd.md_type = 'ADMIN_CENTERS'
-                     AND amd.is_active = TRUE
-                     AND amd.status = 'A'
-                    WHERE LOWER(ac.user_id) = LOWER(?)
-                      AND ac.admin_center_id = ?
-                      AND ac.is_active = TRUE
+                    FROM dms.vw_dashboard_user_branches b
+                    WHERE LOWER(b.user_id) = LOWER(?)
+                      AND b.branch_code = ?
                 )
                 """, Boolean.class, username, adminCenterId);
         return Boolean.TRUE.equals(assigned);
     }
 
     public Map<String, Object> findKpis(String username, String adminCenterId) {
-        Map<String, Object> kpis = queryOne(FIND_KPIS, username, centerParameters(username, adminCenterId));
+        Map<String, Object> kpis = queryOne(FIND_KPIS, username, branchParameters(adminCenterId));
         long physicalStorageRequired = jdbcTemplate.queryForObject(
                 COUNT_PHYSICAL_STORAGE_DOCUMENTS,
                 Long.class,
                 username,
-                username,
-                adminCenterId,
                 adminCenterId);
         kpis.put("physical_storage_required_documents", physicalStorageRequired);
         return kpis;
     }
 
     public List<Map<String, Object>> findDocumentsByType(String username, String adminCenterId) {
-        return queryRows(FIND_DOCUMENTS_BY_TYPE, username, centerParameters(username, adminCenterId));
+        return queryRows(FIND_DOCUMENTS_BY_TYPE, username, branchParameters(adminCenterId));
     }
 
     public List<Map<String, Object>> findApprovalStatus(String username, String adminCenterId) {
-        return queryRows(FIND_APPROVAL_STATUS, username, centerParameters(username, adminCenterId));
+        return queryRows(FIND_APPROVAL_STATUS, username, branchParameters(adminCenterId));
     }
 
     public List<Map<String, Object>> findExpiryStatus(String username, String adminCenterId) {
-        return queryRows(FIND_EXPIRY_STATUS, username, centerParameters(username, adminCenterId));
+        return queryRows(FIND_EXPIRY_STATUS, username, branchParameters(adminCenterId));
     }
 
     public List<Map<String, Object>> findRecentDocuments(String username, String adminCenterId) {
-        return queryRows(FIND_RECENT_DOCUMENTS, username, centerParameters(username, adminCenterId));
+        return queryRows(FIND_RECENT_DOCUMENTS, username, branchParameters(adminCenterId));
     }
 
     public List<Map<String, Object>> findUpcomingExpiry(String username, String adminCenterId) {
-        return queryRows(FIND_UPCOMING_EXPIRY, username, centerParameters(username, adminCenterId));
+        return queryRows(FIND_UPCOMING_EXPIRY, username, branchParameters(adminCenterId));
     }
 
     public List<Map<String, Object>> findMyTasks(String username, String adminCenterId) {
-        return queryRows(FIND_MY_TASKS, username, centerParameters(username, adminCenterId));
+        return queryRows(FIND_MY_TASKS, username, branchParameters(adminCenterId));
     }
 
     public List<Map<String, Object>> findRecentActivity(String username, String adminCenterId) {
-        return queryRows(FIND_RECENT_ACTIVITY, username, centerParameters(username, adminCenterId));
+        return queryRows(FIND_RECENT_ACTIVITY, username, branchParameters(adminCenterId));
     }
 
     public Map<String, Object> findRefreshInfo(String username, String adminCenterId) {
-        return queryOne(FIND_REFRESH_INFO, username, centerParameters(username, adminCenterId));
+        return queryOne(FIND_REFRESH_INFO, username, branchParameters(adminCenterId));
     }
 
     public List<Map<String, Object>> findMenuPermissions(String username) {
@@ -307,20 +237,20 @@ public class DashboardRepository {
     }
 
     private List<Map<String, Object>> queryRows(
-            String sql, String username, Object[] centerParameters) {
-        Object[] parameters = new Object[centerParameters.length + 1];
+            String sql, String username, Object[] branchParameters) {
+        Object[] parameters = new Object[branchParameters.length + 1];
         parameters[0] = username;
-        System.arraycopy(centerParameters, 0, parameters, 1, centerParameters.length);
+        System.arraycopy(branchParameters, 0, parameters, 1, branchParameters.length);
         return jdbcTemplate.queryForList(sql, parameters);
     }
 
-    private Map<String, Object> queryOne(String sql, String username, Object[] centerParameters) {
-        List<Map<String, Object>> rows = queryRows(sql, username, centerParameters);
+    private Map<String, Object> queryOne(String sql, String username, Object[] branchParameters) {
+        List<Map<String, Object>> rows = queryRows(sql, username, branchParameters);
         return rows.isEmpty() ? new LinkedHashMap<>() : new LinkedHashMap<>(rows.getFirst());
     }
 
-    private static Object[] centerParameters(String username, String adminCenterId) {
-        return new Object[]{username, adminCenterId, adminCenterId};
+    private static Object[] branchParameters(String branchCode) {
+        return new Object[]{branchCode};
     }
 
 }
