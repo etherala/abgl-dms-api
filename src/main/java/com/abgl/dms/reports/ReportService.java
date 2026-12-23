@@ -19,6 +19,8 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.sql.DataSource;
 import java.io.ByteArrayOutputStream;
@@ -49,6 +51,7 @@ import java.util.regex.Pattern;
 public class ReportService {
 
     private static final Pattern CODE = Pattern.compile("[A-Za-z0-9_-]{1,50}");
+    private static final Logger log = LoggerFactory.getLogger(ReportService.class);
 
     private final ReportRepository repository;
     private final MetadataDropListService metadataDropListService;
@@ -225,8 +228,11 @@ public class ReportService {
             }
         }
         setLocalQueryTimeout();
+        String executedSql = "SELECT code, value FROM (" + sql + ") report_lov LIMIT " + (maxLovOptions + 1);
+        log.debug("Executing report LOV query: reportCode={}, parameterCode={}, sql={}, parameters={}",
+                reportCode, parameter.parameterCode(), executedSql, sqlParameters.getValues());
         List<ReportLovItem> options = namedParameterJdbcTemplate.query(
-                "SELECT code, value FROM (" + sql + ") report_lov LIMIT " + (maxLovOptions + 1),
+                executedSql,
                 sqlParameters, (rs, rowNum) -> {
                     String code = rs.getString("code");
                     String value = rs.getString("value");
@@ -235,6 +241,8 @@ public class ReportService {
                     }
                     return new ReportLovItem(code, value);
                 });
+        log.debug("Report LOV query completed: reportCode={}, parameterCode={}, optionCount={}",
+                reportCode, parameter.parameterCode(), options.size());
         if (options.size() > maxLovOptions) {
             throw new IllegalStateException("Configured report LOV query returned too many options");
         }
@@ -290,6 +298,7 @@ public class ReportService {
             String username) {
         for (ReportParameter parameter : definitions) {
             Object selected = valuesByCode.get(parameter.parameterCode());
+            log.debug("Validating report parameter selection: reportCode={}, parameterCode={}, selected={} , lovSourceType={}", reportCode, parameter.parameterCode(), selected, parameter.lovSourceType());
             if (selected == null || parameter.lovSourceType() == null) continue;
             List<String> allowed = switch (parameter.lovSourceType().toUpperCase(Locale.ROOT)) {
                 case "STATIC" -> metadataDropListService.getValues(requiredLovCode(parameter)).stream()
