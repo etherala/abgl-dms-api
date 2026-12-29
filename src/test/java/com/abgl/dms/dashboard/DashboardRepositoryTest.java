@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -216,5 +217,144 @@ class DashboardRepositoryTest {
         assertTrue(queries.get(3).contains("dms.vw_ui_dashboard_my_tasks"));
         assertTrue(queries.stream().noneMatch(sql -> sql.contains("_v2")));
         assertTrue(queries.stream().allMatch(sql -> sql.contains("v.branch_code = ?")));
+    }
+
+    @Test
+    void vaultSummaryQueriesUseTheSuppliedViewsAndSelectedBranch() {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        when(jdbcTemplate.queryForList(any(String.class), any(Object[].class)))
+                .thenReturn(List.of(Map.of("branch_code", "ALL")));
+        DashboardRepository repository = new DashboardRepository(jdbcTemplate);
+
+        repository.findVaultKpis("alice", "ALL");
+        repository.findVaultStatus("alice", "ALL");
+        repository.findVaultPhysicalTypes("alice", "ALL");
+        repository.findVaultRetrievalTracking("alice", "ALL");
+        repository.findVaultRecentActivity("alice", "ALL");
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> parametersCaptor = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbcTemplate, org.mockito.Mockito.times(5))
+                .queryForList(sqlCaptor.capture(), parametersCaptor.capture());
+        List<String> queries = sqlCaptor.getAllValues();
+        assertTrue(queries.get(0).contains("dms.vw_ui_vault_dashboard_kpis"));
+        assertTrue(queries.get(1).contains("dms.vw_ui_vault_dashboard_status"));
+        assertTrue(queries.get(2).contains("dms.vw_ui_vault_dashboard_physical_types"));
+        assertTrue(queries.get(2).contains("v.physical_type"));
+        assertTrue(queries.get(2).contains("v.pt_description"));
+        assertTrue(queries.get(3).contains("dms.vw_ui_vault_dashboard_retrieval_tracking"));
+        assertTrue(queries.get(4).contains("dms.vw_ui_vault_dashboard_recent_activity"));
+        assertTrue(queries.get(4).contains("LIMIT 10"));
+        assertTrue(parametersCaptor.getAllValues().stream()
+                .allMatch(parameters -> java.util.Arrays.equals(parameters, new Object[]{"alice", "ALL"})));
+    }
+
+    @Test
+    void vaultGridSearchAndSortAreParameterizedAndPageBounded() {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        when(jdbcTemplate.queryForObject(any(String.class), eq(Long.class), any(Object[].class)))
+                .thenReturn(31L);
+        when(jdbcTemplate.queryForList(any(String.class), any(Object[].class)))
+                .thenReturn(List.of(Map.of("image_id", 101L)));
+        DashboardRepository repository = new DashboardRepository(jdbcTemplate);
+
+        DashboardGridPage page = repository.findVaultGridPage(
+                VaultDashboardGrid.PENDING_REGISTRATION,
+                "alice",
+                "BR-01",
+                new DashboardGridRequest(25, 50, "REF-1", "reference_code", "desc"));
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> parametersCaptor = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbcTemplate).queryForObject(sqlCaptor.capture(), eq(Long.class), parametersCaptor.capture());
+        verify(jdbcTemplate).queryForList(sqlCaptor.capture(), parametersCaptor.capture());
+        assertTrue(sqlCaptor.getAllValues().get(0).contains("vw_ui_vault_dashboard_pending_registration"));
+        assertTrue(sqlCaptor.getAllValues().get(0).contains("LOWER(COALESCE(v.reference_code::text, '')) LIKE LOWER(?)"));
+        assertTrue(sqlCaptor.getAllValues().get(1).contains(
+                "ORDER BY v.reference_code DESC NULLS LAST, v.image_id ASC"));
+        assertFalse(sqlCaptor.getAllValues().get(1).contains("v.v."));
+        assertTrue(sqlCaptor.getAllValues().get(1).contains("LIMIT ? OFFSET ?"));
+        assertEquals("alice", parametersCaptor.getAllValues().get(1)[0]);
+        assertEquals("BR-01", parametersCaptor.getAllValues().get(1)[1]);
+        assertEquals("%REF-1%", parametersCaptor.getAllValues().get(1)[10]);
+        assertEquals(25, parametersCaptor.getAllValues().get(1)[11]);
+        assertEquals(25, parametersCaptor.getAllValues().get(1)[12]);
+        assertEquals(31L, page.totalRows());
+        assertEquals(1, page.rows().size());
+        assertEquals(26, page.endRow());
+    }
+
+    @Test
+    void vaultGridSortRemovesAnExistingViewAliasBeforeBuildingQuery() {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        when(jdbcTemplate.queryForObject(any(String.class), eq(Long.class), any(Object[].class)))
+                .thenReturn(1L);
+        when(jdbcTemplate.queryForList(any(String.class), any(Object[].class)))
+                .thenReturn(List.of(Map.of("image_id", 101L)));
+        DashboardRepository repository = new DashboardRepository(jdbcTemplate);
+
+        repository.findVaultGridPage(
+                VaultDashboardGrid.AUTHORIZED_RECORDS,
+                "alice",
+                "ALL",
+                new DashboardGridRequest(0, 25, "", "v.image_id", "asc"));
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(jdbcTemplate).queryForObject(any(String.class), eq(Long.class), any(Object[].class));
+        verify(jdbcTemplate).queryForList(sqlCaptor.capture(), any(Object[].class));
+        assertTrue(sqlCaptor.getValue().contains("ORDER BY v.image_id ASC NULLS LAST"));
+        assertFalse(sqlCaptor.getValue().contains("v.v.image_id"));
+    }
+
+    @Test
+    void vaultGridDefaultSortAndTieBreakColumnsAreQualifiedOnceForEveryGrid() {
+        for (VaultDashboardGrid grid : VaultDashboardGrid.values()) {
+            JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+            when(jdbcTemplate.queryForObject(any(String.class), eq(Long.class), any(Object[].class)))
+                    .thenReturn(1L);
+            when(jdbcTemplate.queryForList(any(String.class), any(Object[].class)))
+                    .thenReturn(List.of());
+            DashboardRepository repository = new DashboardRepository(jdbcTemplate);
+
+            repository.findVaultGridPage(
+                    grid,
+                    "alice",
+                    "ALL",
+                    new DashboardGridRequest(0, 25, "", null, "asc"));
+
+            ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+            verify(jdbcTemplate).queryForList(sqlCaptor.capture(), any(Object[].class));
+            String sql = sqlCaptor.getValue();
+            assertTrue(sql.contains("ORDER BY v." + grid.defaultSortColumn()
+                    + " ASC NULLS LAST, v." + grid.tieBreakColumn() + " ASC"), grid.name());
+            assertFalse(sql.contains("v.v."), grid.name());
+        }
+    }
+
+    @Test
+    void vaultGridRejectsUnapprovedSortColumnsBeforeQuerying() {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        DashboardRepository repository = new DashboardRepository(jdbcTemplate);
+
+        assertThrows(IllegalArgumentException.class, () -> repository.findVaultGridPage(
+                VaultDashboardGrid.AUTHORIZED_RECORDS,
+                "alice",
+                "ALL",
+                new DashboardGridRequest(0, 25, "", "image_id DESC; DROP TABLE", "asc")));
+        org.mockito.Mockito.verifyNoInteractions(jdbcTemplate);
+    }
+
+    @Test
+    void vaultGridFailsExplicitlyWhenCountQueryReturnsNull() {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        when(jdbcTemplate.queryForObject(any(String.class), eq(Long.class), any(Object[].class)))
+                .thenReturn(null);
+        DashboardRepository repository = new DashboardRepository(jdbcTemplate);
+
+        assertThrows(IllegalStateException.class, () -> repository.findVaultGridPage(
+                VaultDashboardGrid.AUTHORIZED_RECORDS,
+                "alice",
+                "ALL",
+                new DashboardGridRequest(0, 25, "", null, "asc")));
     }
 }
