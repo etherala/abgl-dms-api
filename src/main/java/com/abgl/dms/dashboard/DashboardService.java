@@ -73,6 +73,35 @@ public class DashboardService {
         return repository.findBankInterfaceStatus();
     }
 
+    public Map<String, Object> getVaultKpis(String username, String adminCenterId) {
+        return repository.findVaultKpis(username, authorizedCenter(username, adminCenterId));
+    }
+
+    public List<Map<String, Object>> getVaultStatus(String username, String adminCenterId) {
+        return repository.findVaultStatus(username, authorizedCenter(username, adminCenterId));
+    }
+
+    public List<Map<String, Object>> getVaultPhysicalTypes(String username, String adminCenterId) {
+        return repository.findVaultPhysicalTypes(username, authorizedCenter(username, adminCenterId));
+    }
+
+    public List<Map<String, Object>> getVaultRetrievalTracking(String username, String adminCenterId) {
+        return repository.findVaultRetrievalTracking(username, authorizedCenter(username, adminCenterId));
+    }
+
+    public List<Map<String, Object>> getVaultRecentActivity(String username, String adminCenterId) {
+        return repository.findVaultRecentActivity(username, authorizedCenter(username, adminCenterId));
+    }
+
+    public DashboardGridPage getVaultGridPage(
+            String username,
+            String adminCenterId,
+            VaultDashboardGrid grid,
+            DashboardGridRequest request) {
+        return repository.findVaultGridPage(
+                grid, username, authorizedCenter(username, adminCenterId), request);
+    }
+
     public Map<String, Object> getDashboard(String username, String adminCenterId) {
         String center = authorizedCenter(username, adminCenterId);
         Map<String, Object> result = new LinkedHashMap<>();
