@@ -1,6 +1,9 @@
 package com.abgl.dms.controller;
 
 import com.abgl.dms.dashboard.DashboardService;
+import com.abgl.dms.dashboard.DashboardGridPage;
+import com.abgl.dms.dashboard.DashboardGridRequest;
+import com.abgl.dms.dashboard.VaultDashboardGrid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -121,6 +124,107 @@ public class DashboardController {
                     HttpStatus.FORBIDDEN, "Administrator role is required");
         }
         return noStore(Map.of("items", dashboardService.getBankInterfaceStatus()));
+    }
+
+    @GetMapping("/vault/kpis")
+    public ResponseEntity<Map<String, Object>> getVaultKpis(
+            Authentication authentication, @RequestParam String adminCenterId) {
+        return noStore(dashboardService.getVaultKpis(authentication.getName(), adminCenterId));
+    }
+
+    @GetMapping("/vault/status")
+    public ResponseEntity<Map<String, List<Map<String, Object>>>> getVaultStatus(
+            Authentication authentication, @RequestParam String adminCenterId) {
+        return noStore(Map.of("items",
+                dashboardService.getVaultStatus(authentication.getName(), adminCenterId)));
+    }
+
+    @GetMapping("/vault/physical-types")
+    public ResponseEntity<Map<String, List<Map<String, Object>>>> getVaultPhysicalTypes(
+            Authentication authentication, @RequestParam String adminCenterId) {
+        return noStore(Map.of("items",
+                dashboardService.getVaultPhysicalTypes(authentication.getName(), adminCenterId)));
+    }
+
+    @GetMapping("/vault/retrieval-tracking")
+    public ResponseEntity<Map<String, List<Map<String, Object>>>> getVaultRetrievalTracking(
+            Authentication authentication, @RequestParam String adminCenterId) {
+        return noStore(Map.of("items",
+                dashboardService.getVaultRetrievalTracking(authentication.getName(), adminCenterId)));
+    }
+
+    @GetMapping("/vault/recent-activity")
+    public ResponseEntity<Map<String, List<Map<String, Object>>>> getVaultRecentActivity(
+            Authentication authentication, @RequestParam String adminCenterId) {
+        return noStore(Map.of("items",
+                dashboardService.getVaultRecentActivity(authentication.getName(), adminCenterId)));
+    }
+
+    @GetMapping("/vault/authorized-records")
+    public ResponseEntity<DashboardGridPage> getAuthorizedVaultRecords(
+            Authentication authentication,
+            @RequestParam String adminCenterId,
+            @RequestParam(defaultValue = "0") int startRow,
+            @RequestParam(defaultValue = "25") int endRow,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(defaultValue = "asc") String sortDirection) {
+        return noStore(getVaultGridPage(authentication, adminCenterId,
+                VaultDashboardGrid.AUTHORIZED_RECORDS, startRow, endRow, search, sortBy, sortDirection));
+    }
+
+    @GetMapping("/vault/pending-registration")
+    public ResponseEntity<DashboardGridPage> getVaultPendingRegistration(
+            Authentication authentication,
+            @RequestParam String adminCenterId,
+            @RequestParam(defaultValue = "0") int startRow,
+            @RequestParam(defaultValue = "25") int endRow,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(defaultValue = "asc") String sortDirection) {
+        return noStore(getVaultGridPage(authentication, adminCenterId,
+                VaultDashboardGrid.PENDING_REGISTRATION, startRow, endRow, search, sortBy, sortDirection));
+    }
+
+    @GetMapping("/vault/outstanding-retrievals")
+    public ResponseEntity<DashboardGridPage> getVaultOutstandingRetrievals(
+            Authentication authentication,
+            @RequestParam String adminCenterId,
+            @RequestParam(defaultValue = "0") int startRow,
+            @RequestParam(defaultValue = "25") int endRow,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(defaultValue = "asc") String sortDirection) {
+        return noStore(getVaultGridPage(authentication, adminCenterId,
+                VaultDashboardGrid.OUTSTANDING_RETRIEVALS, startRow, endRow,
+                search, sortBy, sortDirection));
+    }
+
+    @GetMapping("/vault/pending-approvals")
+    public ResponseEntity<DashboardGridPage> getVaultPendingApprovals(
+            Authentication authentication,
+            @RequestParam String adminCenterId,
+            @RequestParam(defaultValue = "0") int startRow,
+            @RequestParam(defaultValue = "25") int endRow,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(defaultValue = "asc") String sortDirection) {
+        return noStore(getVaultGridPage(authentication, adminCenterId,
+                VaultDashboardGrid.PENDING_APPROVALS, startRow, endRow,
+                search, sortBy, sortDirection));
+    }
+
+    private DashboardGridPage getVaultGridPage(
+            Authentication authentication,
+            String adminCenterId,
+            VaultDashboardGrid grid,
+            int startRow,
+            int endRow,
+            String search,
+            String sortBy,
+            String sortDirection) {
+        return dashboardService.getVaultGridPage(authentication.getName(), adminCenterId, grid,
+                new DashboardGridRequest(startRow, endRow, search, sortBy, sortDirection));
     }
 
     private static boolean isAdministrator(Authentication authentication) {

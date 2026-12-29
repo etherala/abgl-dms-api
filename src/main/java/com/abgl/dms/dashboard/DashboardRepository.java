@@ -163,6 +163,54 @@ public class DashboardRepository {
             FROM dms.vw_bank_interface_status_v2
             """;
 
+    private static final String FIND_VAULT_KPIS = """
+            SELECT v.user_id, v.branch_code, v.branch_name, v.total_vault_records,
+                   v.in_vault, v.retrieved, v.overdue_returns,
+                   v.awaiting_vault_registration, v.pending_vault_approvals
+            FROM dms.vw_ui_vault_dashboard_kpis v
+            WHERE LOWER(v.user_id) = LOWER(?)
+              AND v.branch_code = ?
+            """;
+
+    private static final String FIND_VAULT_STATUS = """
+            SELECT v.user_id, v.branch_code, v.branch_name, v.status_code,
+                   v.status_description, v.document_count, v.percentage, v.display_order
+            FROM dms.vw_ui_vault_dashboard_status v
+            WHERE LOWER(v.user_id) = LOWER(?)
+              AND v.branch_code = ?
+            ORDER BY v.display_order
+            """;
+
+    private static final String FIND_VAULT_PHYSICAL_TYPES = """
+            SELECT v.user_id, v.branch_code, v.branch_name, v.physical_type,
+                   v.pt_description, v.document_count, v.percentage, v.display_order
+            FROM dms.vw_ui_vault_dashboard_physical_types v
+            WHERE LOWER(v.user_id) = LOWER(?)
+              AND v.branch_code = ?
+            ORDER BY v.display_order
+            """;
+
+    private static final String FIND_VAULT_RETRIEVAL_TRACKING = """
+            SELECT v.user_id, v.branch_code, v.branch_name, v.status_code,
+                   v.status_description, v.document_count, v.display_order
+            FROM dms.vw_ui_vault_dashboard_retrieval_tracking v
+            WHERE LOWER(v.user_id) = LOWER(?)
+              AND v.branch_code = ?
+            ORDER BY v.display_order
+            """;
+
+    private static final String FIND_VAULT_RECENT_ACTIVITY = """
+            SELECT v.user_id, v.branch_code, v.branch_name, v.workflow_id,
+                   v.workflow_code, v.workflow_type, v.document_count,
+                   v.activity_code, v.activity_description, v.activity_by,
+                   v.activity_datetime, v.event_order
+            FROM dms.vw_ui_vault_dashboard_recent_activity v
+            WHERE LOWER(v.user_id) = LOWER(?)
+              AND v.branch_code = ?
+            ORDER BY v.activity_datetime DESC, v.workflow_id DESC, v.event_order DESC
+            LIMIT 10
+            """;
+
     private final JdbcTemplate jdbcTemplate;
 
     public DashboardRepository(JdbcTemplate jdbcTemplate) {
@@ -234,6 +282,85 @@ public class DashboardRepository {
 
     public List<Map<String, Object>> findBankInterfaceStatus() {
         return jdbcTemplate.queryForList(FIND_BANK_INTERFACE_STATUS);
+    }
+
+    public Map<String, Object> findVaultKpis(String username, String branchCode) {
+        return queryOne(FIND_VAULT_KPIS, username, branchParameters(branchCode));
+    }
+
+    public List<Map<String, Object>> findVaultStatus(String username, String branchCode) {
+        return jdbcTemplate.queryForList(FIND_VAULT_STATUS, username, branchCode);
+    }
+
+    public List<Map<String, Object>> findVaultPhysicalTypes(String username, String branchCode) {
+        return jdbcTemplate.queryForList(FIND_VAULT_PHYSICAL_TYPES, username, branchCode);
+    }
+
+    public List<Map<String, Object>> findVaultRetrievalTracking(String username, String branchCode) {
+        return jdbcTemplate.queryForList(FIND_VAULT_RETRIEVAL_TRACKING, username, branchCode);
+    }
+
+    public List<Map<String, Object>> findVaultRecentActivity(String username, String branchCode) {
+        return jdbcTemplate.queryForList(FIND_VAULT_RECENT_ACTIVITY, username, branchCode);
+    }
+
+    public DashboardGridPage findVaultGridPage(
+            VaultDashboardGrid grid,
+            String username,
+            String branchCode,
+            DashboardGridRequest request) {
+        if (request.startRow() < 0 || request.endRow() <= request.startRow()
+                || request.pageSize() > 200 || request.endRow() > 1_000_000
+                || request.search().length() > 200) {
+            throw new IllegalArgumentException("Invalid vault dashboard page request");
+        }
+        String sortBy = request.sortBy();
+        if (sortBy != null && sortBy.regionMatches(true, 0, "v.", 0, 2)) {
+            sortBy = sortBy.substring(2);
+        }
+        if (sortBy != null && !sortBy.isBlank() && !grid.supportsSort(sortBy)) {
+            throw new IllegalArgumentException("Unsupported vault dashboard sort column");
+        }
+        String direction = request.sortDirection().toUpperCase(java.util.Locale.ROOT);
+        if (!"ASC".equals(direction) && !"DESC".equals(direction)) {
+            throw new IllegalArgumentException("Sort direction must be ASC or DESC");
+        }
+
+        StringBuilder where = new StringBuilder(" WHERE LOWER(v.user_id) = LOWER(?) AND v.branch_code = ?");
+        List<Object> filterParameters = new java.util.ArrayList<>(List.of(username, branchCode));
+        if (!request.search().isBlank()) {
+            where.append(" AND (");
+            for (int index = 0; index < grid.searchColumns().size(); index++) {
+                if (index > 0) where.append(" OR ");
+                where.append("LOWER(COALESCE(")
+                        .append(grid.searchColumns().get(index))
+                        .append("::text, '')) LIKE LOWER(?)");
+                filterParameters.add("%" + request.search() + "%");
+            }
+            where.append(')');
+        }
+
+        String countSql = "SELECT COUNT(*) FROM " + grid.fromClause() + where;
+        Long totalRows = jdbcTemplate.queryForObject(countSql, Long.class, filterParameters.toArray());
+        if (totalRows == null) {
+            throw new IllegalStateException("Vault dashboard count query returned no result");
+        }
+        String sortColumn = sortBy == null || sortBy.isBlank()
+                ? "v." + grid.defaultSortColumn()
+                : "v." + sortBy;
+        String orderBy = sortColumn + " " + direction + " NULLS LAST";
+        String tieBreakColumn = "v." + grid.tieBreakColumn();
+        if (!sortColumn.equals(tieBreakColumn)) {
+            orderBy += ", " + tieBreakColumn + " ASC";
+        }
+        List<Object> pageParameters = new java.util.ArrayList<>(filterParameters);
+        pageParameters.add(request.pageSize());
+        pageParameters.add(request.startRow());
+        String query = "SELECT v.* FROM " + grid.fromClause() + where
+                + " ORDER BY " + orderBy + " LIMIT ? OFFSET ?";
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(query, pageParameters.toArray());
+        return new DashboardGridPage(rows, totalRows, request.startRow(),
+                request.startRow() + rows.size());
     }
 
     private List<Map<String, Object>> queryRows(
